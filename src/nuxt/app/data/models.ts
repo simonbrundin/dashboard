@@ -104,6 +104,65 @@ export interface ModelData {
   notes?: string
   speed?: number | null       // tokens per second
   latency?: number | null      // time to first token in seconds
+  /** PinchBench 2.0.0 pass rate: tasks with full marks, in percent. */
+  pinchBenchPassRate?: number | null
+  /** PinchBench's own mean task score, in percent. */
+  pinchBenchMeanScore?: number | null
+  /** Lower bound of the 95% Wilson interval on the PinchBench pass rate. */
+  pinchBenchCiLow?: number | null
+  /** Upper bound of the 95% Wilson interval on the PinchBench pass rate. */
+  pinchBenchCiHigh?: number | null
+  /** PinchBench cost per attempt, in USD. */
+  pinchBenchCostPerTask?: number | null
+  /** PinchBench cost per solved task, in USD. */
+  pinchBenchCostPerSuccessfulTask?: number | null
+  /** Total cost of the PinchBench runs behind the measurement, in USD. */
+  pinchBenchTotalCost?: number | null
+  /** Tasks attempted in the PinchBench runs. */
+  pinchBenchTasksAttempted?: number | null
+  /** Tasks with full marks in the PinchBench runs. */
+  pinchBenchTasksSolved?: number | null
+  /** Official PinchBench runs behind the measurement. */
+  pinchBenchRuns?: number | null
+  /** Tasks that hit the time limit in the PinchBench runs. */
+  pinchBenchTimeouts?: number | null
+  /** The agent harness behind the PinchBench measurement. */
+  pinchBenchHarness?: string | null
+  /** The PinchBench benchmark version of the measurement. */
+  pinchBenchVersion?: string | null
+  /** The PinchBench model id, e.g. "anthropic/claude-opus-4.8". */
+  pinchBenchModel?: string | null
+  /** The OpenClaw versions the PinchBench runs used. */
+  pinchBenchOpenclawVersions?: string[] | null
+}
+
+/**
+ * One PinchBench measurement, as the API returns it.
+ *
+ * The measurements live in their own list: they are not Artificial Analysis
+ * models, and merging them into the catalog would mix two sources.
+ */
+export interface PinchBenchResult {
+  model: string
+  label: string
+  provider: string | null
+  benchmarkVersion: string
+  harness: string
+  openclawVersions: string[]
+  runs: number
+  tasksAttempted: number
+  tasksSolved: number
+  timeouts: number
+  passRate: number
+  meanScore: number
+  ciLow: number
+  ciHigh: number
+  totalCostUsd: number | null
+  costPerAttempt: number | null
+  costPerSolvedTask: number | null
+  matchedSlug: string | null
+  matchType: string | null
+  latestSubmissionAt: string | null
 }
 
 // Data baserad på Artificial Analysis Intelligence Index och kostnadsjämförelser

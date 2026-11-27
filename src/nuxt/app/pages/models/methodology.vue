@@ -47,10 +47,10 @@ useSeoMeta({
             <section>
               <h2 class="font-semibold text-base">1. Välj ett benchmark</h2>
               <p class="text-muted-foreground mt-2">
-                DeepSWE v1.1, Terminal-Bench 4.1, Terminal-Bench 4.0, Artificial Analysis Coding Agent Index och
-                BenchLM visas som separata vyer. En poäng från en källa paras aldrig ihop med en kostnad från en
-                annan. Det spelar roll: uppgiftsmängder, agent-harnessar, modellkonfigurationer och
-                poängdefinitioner skiljer sig åt.
+                DeepSWE v1.1, Terminal-Bench 4.1, Terminal-Bench 4.0, Artificial Analysis Coding Agent Index,
+                PinchBench 2.0.0 och BenchLM visas som separata vyer. En poäng från en källa paras aldrig ihop med
+                en kostnad från en annan. Det spelar roll: uppgiftsmängder, agent-harnessar, modellkonfigurationer
+                och poängdefinitioner skiljer sig åt.
               </p>
               <p class="text-muted-foreground mt-2">
                 En modellrad matchar en mätning endast när både release och reasoning-effort stämmer, så en
@@ -59,7 +59,54 @@ useSeoMeta({
             </section>
 
             <section>
-              <h2 class="font-semibold text-base">2. Kostnad per lyckad uppgift</h2>
+              <h2 class="font-semibold text-base">2. PinchBench 2.0.0 (OpenClaw)</h2>
+              <p class="text-muted-foreground mt-2">
+                PinchBench importeras från de officiella fullkörningarna för benchmarkversion 2.0.0, där varje
+                körning har gått igenom hela uppgiftsmängden. Community-körningar, delmängder och körningar med
+                annan benchmarkversion används inte - de mäter något annat.
+              </p>
+              <p class="text-muted-foreground mt-2">
+                Dashboarden räknar själv ur uppgiftsdata i varje körning, i stället för att kopiera
+                leaderboardens egna värden:
+              </p>
+              <ul class="list-disc list-inside mt-3 space-y-2 text-muted-foreground">
+                <li>
+                  <strong class="text-foreground">Pass rate</strong> - andelen uppgifter med fullpoäng
+                  (<code>score = max_score</code>). Leaderboardens procent är medel av delpoäng och är därför
+                  inte samma sak.
+                </li>
+                <li>
+                  <strong class="text-foreground">95 % CI</strong> - Wilson-intervall över andelen fullpoäng per
+                  uppgift, beräknat på uppgiftsnivå i samma körningar.
+                </li>
+                <li>
+                  <strong class="text-foreground">Kostnad per försök</strong> - den totala kostnaden i körningen
+                  delad med antalet uppgifter.
+                </li>
+                <li>
+                  <strong class="text-foreground">Kostnad per lyckad uppgift</strong> - samma totala kostnad delad
+                  med antalet fullpoäng i samma körning.
+                </li>
+              </ul>
+              <p class="text-muted-foreground mt-2">
+                PinchBenchs egen Value Score används inte: den blandar kvaliteten från en körning med kostnaden
+                från en annan, och kostnaden är inte normaliserad per uppgift.
+              </p>
+              <p class="text-muted-foreground mt-2">
+                OpenClaw är en egen harness och blandas aldrig ihop med <code>mini-swe-agent</code>, Codex eller
+                andra harnessar. Den OpenClaw-version som användes redovisas per rad. En körning som inte
+                förbrukade några tokens är trasig, inte gratis, och används inte. En modell vars körning saknar
+                publicerad kostnad visas med sin mätta kvalitetsnivå men utan pris.
+              </p>
+              <p class="text-muted-foreground mt-2">
+                PinchBench-vyn ligger i rekommendationen och i beslutstabellen, där benchmarket väljs i väljaren.
+                PinchBench-raderna är egna rader, inte katalogmodeller, och blandas aldrig med modellrader från
+                Artificial Analysis.
+              </p>
+            </section>
+
+            <section>
+              <h2 class="font-semibold text-base">3. Kostnad per lyckad uppgift</h2>
               <p class="text-muted-foreground mt-2">
                 DeepSWE v1.1 och Terminal-Bench visar benchmarkets egen andel lösade uppgifter och kostnad per
                 försök. När benchmarket publicerar kostnaden per lyckad uppgift används den direkt. Annars härleds
@@ -81,7 +128,7 @@ useSeoMeta({
             </section>
 
             <section>
-              <h2 class="font-semibold text-base">3. Benchmarkisolering</h2>
+              <h2 class="font-semibold text-base">4. Benchmarkisolering</h2>
               <p class="text-muted-foreground mt-2">
                 Varje poäng, kostnad, agent och andel lösade uppgifter läses ur samma benchmark och samma körning.
                 Terminal-Bench 4.0 och 4.1 har olika verifierare och blandas aldrig ihop. DeepSWE och Terminal-Bench
@@ -95,7 +142,7 @@ useSeoMeta({
             </section>
 
             <section>
-              <h2 class="font-semibold text-base">4. Agent, harness och konfidensintervall</h2>
+              <h2 class="font-semibold text-base">5. Agent, harness och konfidensintervall</h2>
               <p class="text-muted-foreground mt-2">
                 Varje agentkörning görs i en viss harness, och harnessen påverkar både poängen och kostnaden.
                 Därför visas agenten i rekommendationen och i jämförelsetabellen: Terminal-Bench körs med
@@ -110,7 +157,7 @@ useSeoMeta({
             </section>
 
             <section>
-              <h2 class="font-semibold text-base">5. Reasoning-effort</h2>
+              <h2 class="font-semibold text-base">6. Reasoning-effort</h2>
               <p class="text-muted-foreground mt-2">
                 En Max-körning och en Low-körning är inte samma mätning. Effort är därför en egen dimension i
                 filtren, och modellraderna matchar sina mätningar på exakt effort - inte på modellnamn.
@@ -118,7 +165,7 @@ useSeoMeta({
             </section>
 
             <section>
-              <h2 class="font-semibold text-base">6. Artificial Analysis Coding Agent Index</h2>
+              <h2 class="font-semibold text-base">7. Artificial Analysis Coding Agent Index</h2>
               <p class="text-muted-foreground mt-2">
                 Den vyn använder Coding Agent Index-poängen och den uppmätta kostnaden för samma index:
               </p>
@@ -132,7 +179,7 @@ useSeoMeta({
             </section>
 
             <section>
-              <h2 class="font-semibold text-base">7. BenchLM</h2>
+              <h2 class="font-semibold text-base">8. BenchLM</h2>
               <p class="text-muted-foreground mt-2">
                 BenchLM är en kvalitetsvy. Det finns ingen matchad BenchLM-kostnad, så den presenteras inte som en
                 pris- eller värderingsranking. Exaktvariant som markerats Supported ingår från början. Familjmatcher
@@ -141,7 +188,7 @@ useSeoMeta({
             </section>
 
             <section>
-              <h2 class="font-semibold text-base">8. Saknad data och uppskattningar</h2>
+              <h2 class="font-semibold text-base">9. Saknad data och uppskattningar</h2>
               <ul class="list-disc list-inside mt-3 space-y-2 text-muted-foreground">
                 <li>Varje benchmark håller sin råa poäng, kostnad per försök och kostnad per lyckad uppgift åtskilda.</li>
                 <li>Pris- och värderingsrankingar kräver poäng och kostnad från samma benchmark; BenchLM är uttryckligen bara kvalitet.</li>
@@ -154,7 +201,7 @@ useSeoMeta({
             </section>
 
             <section>
-              <h2 class="font-semibold text-base">9. Uppskattad kostnadsyta</h2>
+              <h2 class="font-semibold text-base">10. Uppskattad kostnadsyta</h2>
               <p class="text-muted-foreground mt-2">
                 De mätta benchmarken täcker bara de modeller som deras utgivare har kört, så den uppskattade vyn
                 täcker hela listan. Den kombinerar varje modells egna tokenpriser med medianprofilen för uppmätta
@@ -172,7 +219,7 @@ useSeoMeta({
             </section>
 
             <section>
-              <h2 class="font-semibold text-base">10. Budgetvyn</h2>
+              <h2 class="font-semibold text-base">11. Budgetvyn</h2>
               <p class="text-muted-foreground mt-2">
                 Budgetvyn svarar på "vilken är billigast och ändå tillräckligt smart". Välj en källa (AA Coding
                 Agent Index, Terminal-Bench 4.1/4.0, DeepSWE eller den uppskattade Intelligence-vyn) och en
@@ -185,7 +232,7 @@ useSeoMeta({
             </section>
 
             <section>
-              <h2 class="font-semibold text-base">11. Prenumerationer och kvoter</h2>
+              <h2 class="font-semibold text-base">12. Prenumerationer och kvoter</h2>
               <p class="text-muted-foreground mt-2">
                 Kvoter är inte alltid publicerade i dollar, och därför räknas de inte om till ett dollarvärde om
                 underlaget saknas. Tre typer hanteras var för sig:
@@ -223,7 +270,7 @@ useSeoMeta({
             </section>
 
             <section>
-              <h2 class="font-semibold text-base">12. Fronten och beslutstabellen</h2>
+              <h2 class="font-semibold text-base">13. Fronten och beslutstabellen</h2>
               <p class="text-muted-foreground mt-2">
                 Utan referensmodell visar sidan kvalitets- och prisfronten: de mätta modeller som
                 ingenting annat slår på både pris och kvalitet. En modell är dominated om en annan
@@ -244,7 +291,7 @@ useSeoMeta({
             </section>
 
             <section>
-              <h2 class="font-semibold text-base">13. Enhetspris per miljon token</h2>
+              <h2 class="font-semibold text-base">14. Enhetspris per miljon token</h2>
               <p class="text-muted-foreground mt-2">
                 API-priser och prenumerationspriser jämförs i samma mått: en miljon inputtokens plus en miljon
                 outputtokens. Mixen är deklarerad, inte dold.
@@ -262,7 +309,7 @@ useSeoMeta({
             </section>
 
             <section>
-              <h2 class="font-semibold text-base">14. Användningsgränser per modell</h2>
+              <h2 class="font-semibold text-base">15. Användningsgränser per modell</h2>
               <p class="text-muted-foreground mt-2">
                 Gränsvyn visar vad leverantören själv publicerar per modell, uppdelat i timgräns,
                 dagsgräns och månadsgräns för spend. De tre är olika saker och blandas aldrig ihop.
@@ -295,7 +342,7 @@ useSeoMeta({
             </section>
 
             <section>
-              <h2 class="font-semibold text-base">15. Enheterna: körning, lyckad uppgift, anrop</h2>
+              <h2 class="font-semibold text-base">16. Enheterna: körning, lyckad uppgift, anrop</h2>
               <p class="text-muted-foreground mt-2">
                 Tre enheter blandas lätt ihop, så de hålls isär:
               </p>
@@ -325,7 +372,7 @@ useSeoMeta({
             </section>
 
             <section>
-              <h2 class="font-semibold text-base">16. Viktigt om tolkningen</h2>
+              <h2 class="font-semibold text-base">17. Viktigt om tolkningen</h2>
               <p class="text-muted-foreground mt-2">
                 Publicerade benchmarkkostnader är uppskattningar, inte en garanti för fakturan för ett visst
                 repository-uppgift. De verkliga kostnaderna beror på prompten, kontextlängden, reasoning-effort, harness,
@@ -394,6 +441,28 @@ useSeoMeta({
               </a>.
               BenchLM-data används med attribuering under CC BY-NC 4.0; kommersiell vidaredistribution kräver
               tillstånd från BenchLM.
+            </p>
+            <p>
+              PinchBench 2.0.0:
+              <a
+                href="https://pinchbench.com/?view=value"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-primary hover:underline"
+              >
+                leaderboard och metodik
+              </a>
+              och
+              <a
+                href="https://api.pinchbench.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-primary hover:underline"
+              >
+                det öppna API:et
+              </a>.
+              PinchBench-data hämtas ur de officiella fullkörningarna och beräknas om av dashboarden enligt
+              avsnitt 2.
             </p>
             <p>
               Prenumerationspriser och kvoter kommer från leverantörernas egna prissidor och dokumentation:

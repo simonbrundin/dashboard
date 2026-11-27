@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import type { ModelData } from '~/data/models'
 import { SUBSCRIPTION_PLANS, type SubscriptionPlan } from '~/data/subscriptions'
-import { AGENT_BENCHMARKS, resolveCostBasis, getAgentBenchmark } from '~/utils/agentBenchmarks'
+import {
+  AGENT_BENCHMARKS,
+  benchmarkHasMeasurements,
+  modelsForBenchmark,
+  resolveCostBasis,
+  getAgentBenchmark
+} from '~/utils/agentBenchmarks'
 import {
   formatConfidenceInterval,
   formatMetricCost,
@@ -13,6 +19,11 @@ import { useAgentBenchmarkId } from '~/composables/useAgentBenchmark'
 
 const props = defineProps<{
   models: ModelData[]
+  /**
+   * The PinchBench rows. They are their own list, because a PinchBench run
+   * is not a catalog model.
+   */
+  pinchBenchModels?: ModelData[]
   /** How many agent runs the user does per day. */
   tasksPerDay: number
 }>()
@@ -22,8 +33,13 @@ const benchmarkId = useAgentBenchmarkId()
 /** The benchmarks that actually have measurements in the current data. */
 const availableBenchmarks = computed(() =>
   AGENT_BENCHMARKS.filter(benchmark =>
-    props.models.some(model => benchmark.score(model) != null)
+    benchmarkHasMeasurements(benchmark, props.models, props.pinchBenchModels ?? [])
   )
+)
+
+/** The models of the chosen benchmark. */
+const activeModels = computed<ModelData[]>(() =>
+  modelsForBenchmark(benchmarkId.value, props.models, props.pinchBenchModels ?? [])
 )
 
 watch(availableBenchmarks, (list) => {
@@ -45,8 +61,8 @@ interface DecisionRow {
   ciHigh: number | null
   agent: string | null
   /** Measured cost per solved task, or per attempt when the benchmark has no
-   * pass rate. */
-  costPerTask: number
+   * pass rate. Null when the run did not report a cost. */
+  costPerTask: number | null
   costIsPerAttempt: boolean
   /** The cost of a single attempt, when the benchmark publishes it. */
   costPerAttempt: number | null
@@ -58,7 +74,7 @@ interface DecisionRow {
    * The usage level is counted in attempts - that is what you pay for. A
    * solved task costs more because only part of the attempts succeed.
    */
-  monthlyCost: number
+  monthlyCost: number | null
   /** How many tasks are solved per month at this usage level. */
   solvedTasksPerMonth: number | null
   /** The cheapest subscription that includes the model. */
@@ -74,13 +90,12 @@ const rows = computed<DecisionRow[]>(() => {
   if (!active) return []
 
   const result: DecisionRow[] = []
-  for (const model of props.models) {
+  for (const model of activeModels.value) {
     const score = active.score(model)
     if (score === null) continue
 
     const basis = resolveCostBasis(model, active)
     const metric = basis?.costPerSolvedTask ?? basis?.costPerAttempt ?? null
-    if (metric === null) continue
 
     const confidence = active.confidenceFor?.(model) ?? { low: null, high: null }
     const plans = SUBSCRIPTION_PLANS
@@ -103,7 +118,9 @@ const rows = computed<DecisionRow[]>(() => {
       costIsPerAttempt: basis?.isPerAttempt ?? true,
       costPerAttempt: basis?.costPerAttempt ?? null,
       passRate: basis?.passRate ?? null,
-      monthlyCost: (basis?.costPerAttempt ?? metric) * props.tasksPerDay * 30,
+      monthlyCost: metric === null
+        ? null
+        : (basis?.costPerAttempt ?? metric) * props.tasksPerDay * 30,
       solvedTasksPerMonth: basis?.passRate != null
         ? Math.round((basis.passRate / 100) * props.tasksPerDay * 30)
         : null,
@@ -116,8 +133,20 @@ const rows = computed<DecisionRow[]>(() => {
     })
   }
 
-  return result.sort((a, b) => a.costPerTask - b.costPerTask)
+  return result.sort((a, b) => {
+    // Rows without a published cost go last, best score first.
+    if (a.costPerTask === null && b.costPerTask === null) return b.score - a.score
+    if (a.costPerTask === null) return 1
+    if (b.costPerTask === null) return -1
+    return a.costPerTask - b.costPerTask
+  })
 })
+
+/** The rows that have a published cost. */
+const pricedRows = computed(() => rows.value.filter(row => row.costPerTask !== null))
+
+/** The rows that are measured but have no published cost. */
+const unpricedCount = computed(() => rows.value.length - pricedRows.value.length)
 
 /**
  * The models that nothing else beats on both price and quality.
@@ -127,14 +156,16 @@ const rows = computed<DecisionRow[]>(() => {
  */
 const frontierKeys = computed(() => {
   const keys = new Set<string>()
-  for (const row of rows.value) {
-    const dominated = rows.value.some(other =>
+  // A row without a price cannot be compared on price, so it is not part of
+  // the frontier - it is reported separately as missing data.
+  for (const row of pricedRows.value) {
+    const dominated = pricedRows.value.some(other =>
       other !== row
       && other.score !== null
       && row.score !== null
-      && other.costPerTask <= row.costPerTask
+      && other.costPerTask! <= row.costPerTask!
       && other.score >= row.score
-      && (other.costPerTask < row.costPerTask || other.score > row.score)
+      && (other.costPerTask! < row.costPerTask! || other.score > row.score)
     )
     if (!dominated) keys.add(row.key)
   }
@@ -186,11 +217,14 @@ const isPassRate = computed(() => benchmark.value?.isPassRate ?? false)
 
     <p class="text-sm text-muted-foreground mb-3">
       <template v-if="onlyFrontier">
-        {{ shownRows.length }} av {{ rows.length }} mätta modeller - resten är dyrare eller sämre
-        än någon på listan.
+        {{ shownRows.length }} av {{ pricedRows.length }} prissatta modeller - resten är dyrare
+        eller sämre än någon på listan.
       </template>
       <template v-else>
         {{ shownRows.length }} mätta modeller.
+      </template>
+      <template v-if="unpricedCount > 0">
+        {{ unpricedCount }} modeller saknar publicerad kostnad och visas utan pris.
       </template>
       Månadskostnaden räknas på {{ tasksPerDay }} körningar per dag.
     </p>
@@ -231,15 +265,25 @@ const isPassRate = computed(() => benchmark.value?.isPassRate ?? false)
             <td class="py-2 pr-3 text-right tabular-nums">
               <span class="font-medium">{{ formatMetricCost(row.costPerTask) }}</span>
               <span class="block text-[11px] text-muted-foreground">
-                {{ metricUnitLabel(row.costIsPerAttempt) }}
+                <template v-if="row.costPerTask !== null">
+                  {{ metricUnitLabel(row.costIsPerAttempt) }}
+                </template>
+                <template v-else>
+                  kostnad ej rapporterad
+                </template>
               </span>
             </td>
             <td class="py-2 pr-3 text-right tabular-nums">
               {{ formatMetricCost(row.monthlyCost) }}
               <span class="block text-[11px] text-muted-foreground">
-                via API
-                <template v-if="row.solvedTasksPerMonth !== null">
-                  · {{ row.solvedTasksPerMonth }} lösta/mån
+                <template v-if="row.monthlyCost !== null">
+                  via API
+                  <template v-if="row.solvedTasksPerMonth !== null">
+                    · {{ row.solvedTasksPerMonth }} lösta/mån
+                  </template>
+                </template>
+                <template v-else>
+                  går inte att räkna ut
                 </template>
               </span>
             </td>

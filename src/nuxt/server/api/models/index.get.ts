@@ -58,6 +58,52 @@ interface ModelRow {
   latency: number | string | null
 }
 
+export interface PinchBenchApiResult {
+  model: string
+  label: string
+  provider: string | null
+  benchmarkVersion: string
+  harness: string
+  openclawVersions: string[]
+  runs: number
+  tasksAttempted: number
+  tasksSolved: number
+  timeouts: number
+  passRate: number
+  meanScore: number
+  ciLow: number
+  ciHigh: number
+  totalCostUsd: number | null
+  costPerAttempt: number | null
+  costPerSolvedTask: number | null
+  matchedSlug: string | null
+  matchType: string | null
+  latestSubmissionAt: string | null
+}
+
+interface PinchBenchRow {
+  model: string
+  label: string
+  provider: string | null
+  benchmark_version: string
+  harness: string
+  openclaw_versions: string | null
+  runs: number
+  tasks_attempted: number
+  tasks_solved: number
+  timeouts: number
+  pass_rate: number | string
+  mean_score: number | string
+  ci_low: number | string
+  ci_high: number | string
+  total_cost_usd: number | string | null
+  cost_per_attempt: number | string | null
+  cost_per_solved_task: number | string | null
+  matched_slug: string | null
+  match_type: string | null
+  latest_submission_at: string | null
+}
+
 interface ApiModel {
   id: string
   name: string
@@ -217,11 +263,41 @@ export default defineEventHandler(async () => {
       'SELECT updated_at FROM models ORDER BY updated_at DESC LIMIT 1'
     )
 
+    const pinchRows = await query<PinchBenchRow>(
+      'SELECT * FROM pinch_bench_results ORDER BY pass_rate DESC'
+    ).catch(() => [] as PinchBenchRow[])
+
+    const pinchBench: PinchBenchApiResult[] = pinchRows.map(row => ({
+      model: row.model,
+      label: row.label,
+      provider: row.provider,
+      benchmarkVersion: row.benchmark_version,
+      harness: row.harness,
+      openclawVersions: row.openclaw_versions
+        ? row.openclaw_versions.split(',').map(version => version.trim()).filter(Boolean)
+        : [],
+      runs: row.runs,
+      tasksAttempted: row.tasks_attempted,
+      tasksSolved: row.tasks_solved,
+      timeouts: row.timeouts,
+      passRate: parseNullableNumber(row.pass_rate) ?? 0,
+      meanScore: parseNullableNumber(row.mean_score) ?? 0,
+      ciLow: parseNullableNumber(row.ci_low) ?? 0,
+      ciHigh: parseNullableNumber(row.ci_high) ?? 0,
+      totalCostUsd: parseNullableNumber(row.total_cost_usd),
+      costPerAttempt: parseNullableNumber(row.cost_per_attempt),
+      costPerSolvedTask: parseNullableNumber(row.cost_per_solved_task),
+      matchedSlug: row.matched_slug,
+      matchType: row.match_type,
+      latestSubmissionAt: row.latest_submission_at
+    }))
+
     return {
-      source: 'artificialanalysis.ai + benchlm.ai + terminalbench + deepswe',
+      source: 'artificialanalysis.ai + benchlm.ai + terminalbench + deepswe + pinchbench',
       updatedAt: latestUpdate[0]?.updated_at || new Date().toISOString(),
       totalModels: models.length,
-      models
+      models,
+      pinchBench
     }
   } catch (error: unknown) {
     console.error('Failed to fetch models from database:', error)

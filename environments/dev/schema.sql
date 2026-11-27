@@ -81,3 +81,33 @@ CREATE TRIGGER models_updated_at
     BEFORE UPDATE ON models
     FOR EACH ROW
     EXECUTE FUNCTION update_updated_at();
+
+-- PinchBench 2.0.0 (OpenClaw). The measurements live in their own table:
+-- a PinchBench run is not an Artificial Analysis catalog model, and mixing
+-- the two would put a score and a cost from two different sources on one row.
+CREATE TABLE IF NOT EXISTS pinch_bench_results (
+    model VARCHAR(120) PRIMARY KEY,
+    label VARCHAR(120) NOT NULL,
+    provider VARCHAR(100),
+    benchmark_version VARCHAR(20) NOT NULL,
+    harness VARCHAR(50) NOT NULL,
+    openclaw_versions TEXT,
+    runs INTEGER NOT NULL,
+    tasks_attempted INTEGER NOT NULL,
+    tasks_solved INTEGER NOT NULL,
+    timeouts INTEGER NOT NULL,
+    pass_rate DECIMAL(6, 2) NOT NULL,
+    mean_score DECIMAL(6, 2) NOT NULL,
+    ci_low DECIMAL(6, 2) NOT NULL,
+    ci_high DECIMAL(6, 2) NOT NULL,
+    total_cost_usd DECIMAL(12, 4),
+    cost_per_attempt DECIMAL(12, 4),
+    cost_per_solved_task DECIMAL(12, 4),
+    matched_slug VARCHAR(255),
+    match_type VARCHAR(20),
+    latest_submission_at TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_pinch_bench_pass_rate ON pinch_bench_results(pass_rate DESC);
+CREATE INDEX IF NOT EXISTS idx_pinch_bench_matched ON pinch_bench_results(matched_slug);
