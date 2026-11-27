@@ -51,7 +51,7 @@ const links = [[{
 }, {
   label: 'Model Methodology',
   icon: 'i-lucide-calculator',
-  to: '/models/methodology',
+  to: '/models-methodology',
   onSelect: () => {
     open.value = false
   }

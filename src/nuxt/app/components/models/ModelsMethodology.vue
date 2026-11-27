@@ -42,7 +42,7 @@
         </p>
         <p class="mt-2 text-xs">
           <NuxtLink
-            to="/models/methodology"
+            to="/models-methodology"
             class="text-primary hover:underline"
           >
             Läs hela metodik och begränsningar
