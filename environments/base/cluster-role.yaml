@@ -3,30 +3,27 @@ kind: ClusterRole
 metadata:
   name: dashboard-flux-reader
 rules:
-  # Flux sources
+  # Flux sources - bara de tre typer som faktiskt läses, inte alla CRD:er.
   - apiGroups: ["source.toolkit.fluxcd.io"]
-    resources: ["*"]
-    verbs: ["get", "list", "watch"]
+    resources: ["gitrepositories", "helmrepositories", "ocirepositories"]
+    verbs: ["get", "list"]
   # Flux kustomizations
   - apiGroups: ["kustomize.toolkit.fluxcd.io"]
-    resources: ["*"]
-    verbs: ["get", "list", "watch"]
+    resources: ["kustomizations"]
+    verbs: ["get", "list"]
   # Flux helm releases
   - apiGroups: ["helm.toolkit.fluxcd.io"]
-    resources: ["*"]
-    verbs: ["get", "list", "watch"]
-  # Pods (for flux controllers)
-  - apiGroups: [""]
-    resources: ["pods"]
-    verbs: ["get", "list", "watch"]
-    resourceNames: []
-  # Leveransvyn: preview-miljöer och deras workloads
+    resources: ["helmreleases"]
+    verbs: ["get", "list"]
+  # Leveransvyn: preview-miljöer och deras workloads.
+  # Deployments och HTTPRoutes ligger i många namespaces (previews skapas
+  # dynamiskt), så läsningen måste vara klusterbred - men bara läsa.
   - apiGroups: [""]
     resources: ["namespaces"]
-    verbs: ["get", "list", "watch"]
+    verbs: ["get", "list"]
   - apiGroups: ["apps"]
     resources: ["deployments"]
-    verbs: ["get", "list", "watch"]
+    verbs: ["get", "list"]
   - apiGroups: ["gateway.networking.k8s.io"]
     resources: ["httproutes"]
-    verbs: ["get", "list", "watch"]
+    verbs: ["get", "list"]
