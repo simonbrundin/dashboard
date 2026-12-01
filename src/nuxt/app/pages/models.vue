@@ -7,6 +7,7 @@ import { useAgentTasksPerDay } from '~/composables/useAgentBenchmark'
 // Data composables
 const {
   modelsData,
+  pinchBenchModels,
   metaData,
   fetchModels,
   getStats,
@@ -119,7 +120,7 @@ useSeoMeta({
             Synka modeller ({{ totalInDb }})
           </UButton>
           <UButton
-            to="/models/methodology"
+            to="/models-methodology"
             variant="ghost"
             size="sm"
             icon="i-lucide-calculator"
@@ -179,11 +180,15 @@ useSeoMeta({
 
         <template v-if="modelsData.length > 0">
           <!-- The single answer this page exists for -->
-          <ModelsRecommendation :models="modelsData" />
+          <ModelsRecommendation
+            :models="modelsData"
+            :pinch-bench-models="pinchBenchModels"
+          />
 
           <!-- Every measured model with quality, cost and monthly price -->
           <ModelsDecisionTable
             :models="modelsData"
+            :pinch-bench-models="pinchBenchModels"
             :tasks-per-day="tasksPerDay"
           />
 

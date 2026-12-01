@@ -12,6 +12,7 @@ export type AgentBenchmarkId =
   | 'terminal-bench-4.0'
   | 'deep-swe'
   | 'aa-coding-agent'
+  | 'pinch-bench-2.0.0'
 
 export interface AgentBenchmark {
   id: AgentBenchmarkId
@@ -92,6 +93,25 @@ export const AGENT_BENCHMARKS: AgentBenchmark[] = [
     // Each row names its own agent (Codex, Claude Code, ...).
     harness: null,
     harnessFor: model => model.aaCodingAgentName ?? null
+  },
+  {
+    id: 'pinch-bench-2.0.0',
+    label: 'PinchBench 2.0.0 (OpenClaw)',
+    scoreLabel: 'löser PinchBench-uppgifterna med full poäng',
+    isPassRate: true,
+    // The pass rate is the dashboard's own measure: the share of tasks that
+    // scored full marks. PinchBench's leaderboard percentage is a mean of
+    // partial scores and is not used here.
+    score: model => finite(model.pinchBenchPassRate),
+    costPerSolvedTask: model => finite(model.pinchBenchCostPerSuccessfulTask),
+    costPerAttempt: model => finite(model.pinchBenchCostPerTask),
+    // Every PinchBench run uses the OpenClaw harness.
+    harness: 'OpenClaw',
+    // The interval comes from the per-task data of the same runs.
+    confidenceFor: model =>
+      model.pinchBenchCiLow != null && model.pinchBenchCiHigh != null
+        ? { low: model.pinchBenchCiLow, high: model.pinchBenchCiHigh }
+        : null
   }
 ]
 
@@ -99,6 +119,31 @@ export function getAgentBenchmark(id: AgentBenchmarkId): AgentBenchmark {
   const found = AGENT_BENCHMARKS.find(benchmark => benchmark.id === id)
   if (!found) throw new Error(`Unknown agent benchmark: ${id}`)
   return found
+}
+
+/**
+ * The models a benchmark is measured on.
+ *
+ * Most benchmarks are measured on the Artificial Analysis catalog. PinchBench
+ * has its own list of runs, and its rows are not catalog models - mixing the
+ * two would put a score and a cost from two different sources on one row.
+ */
+export function modelsForBenchmark(
+  benchmarkId: AgentBenchmarkId | null,
+  catalog: ModelData[],
+  pinchBench: ModelData[]
+): ModelData[] {
+  return benchmarkId === 'pinch-bench-2.0.0' ? pinchBench : catalog
+}
+
+/** True when a benchmark has at least one measurement. */
+export function benchmarkHasMeasurements(
+  benchmark: AgentBenchmark,
+  catalog: ModelData[],
+  pinchBench: ModelData[]
+): boolean {
+  return modelsForBenchmark(benchmark.id, catalog, pinchBench)
+    .some(model => benchmark.score(model) != null)
 }
 
 /**

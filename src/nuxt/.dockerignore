@@ -1,0 +1,10 @@
+# Byggkontexten är src/nuxt - samma katalog som Tilt bygger från i dev.
+node_modules
+.nuxt
+app/.nuxt
+.output
+.env
+tests
+playwright-report
+test-results
+.github

@@ -1,51 +1,89 @@
-# ==================================================================
-# Dashboard Development Environment
+# =============================================================================
+# Dashboardens utvecklingsmiljö
 #
-# Access the app at: http://localhost:40807
-# Models page: http://localhost:40807/models
-# pg-view: http://localhost:5050 (auto-starts with postgres)
-# ==================================================================
+# Samma delade infrastruktur som plan och repo-template:
+#   - Kind-klustret "dev" och registryn på localhost:5000 (devenv/dev.sh)
+#   - CNPG, Atlas och Gateway API CRDs (devenv/Tiltfile)
+#   - Portallokering (devenv/Tiltfile)
+#
+# Starta med:  tilt up   (eller ../devenv/dev.sh)
+# Dashboarden nås på http://localhost:3300
+# =============================================================================
 
-# PostgreSQL setup
+# Absolut sökväg (inte relativ): Tilt kan inte slå upp en sökväg som
+# räknas ut, och worktrees ligger på ett annat djup än huvudrepot.
+load("/home/simon/repos/devenv/Tiltfile", "setup_cluster_components")
+load("/home/simon/repos/devenv/Tiltfile", "print_long_line")
+load("/home/simon/repos/devenv/Tiltfile", "used_ports")
+load("/home/simon/repos/devenv/Tiltfile", "STARTING_PORT")
+load("/home/simon/repos/devenv/Tiltfile", "allocate_port")
+load("/home/simon/repos/devenv/Tiltfile", "get_allocated_ports")
+load("/home/simon/repos/devenv/Tiltfile", "PORTS")
+
+# devenv tillåter bara contexten "dev", men Kind skapar "kind-dev".
+allow_k8s_contexts("kind-dev")
+
+# Egen tracker med kännedom om devenv's portar
+_tracker = {"used": used_ports(), "allocated": dict(PORTS)}
+
+for port_str in _tracker["allocated"].values():
+    host_port = int(port_str.split(":")[0])
+    _tracker["used"].add(host_port)
+
+
+def allocate_port(service, container_port):
+    port = STARTING_PORT
+    while port in _tracker["used"]:
+        port += 1
+
+    _tracker["used"].add(port)
+    _tracker["allocated"][service] = "{host}:{container}".format(host=port, container=container_port)
+    print_long_line("Allocating {name} -> {port}".format(name=service, port=_tracker["allocated"][service]))
+    return _tracker["allocated"][service]
+
+
+# =============================================================================
+# Använd samma registry som KIND-noden konfigureras att nå i devenv/dev.sh.
+default_registry("localhost:5000")
+
+# =============================================================================
+# Bygg appen - samma Dockerfile som CI bygger (src/nuxt/Dockerfile).
+# =============================================================================
+
+docker_build("dashboard-app", "../../src/nuxt")
+
+# =============================================================================
+# Dev-secretet (GitHub-token m.m.) läses ur den lokala .env (gitignoras).
+# Utan .env körs dashboarden ändå, men då syns bara publika repos.
+# =============================================================================
+
 local_resource(
-    "postgres",
-    cmd = ["sh", "-c", """
-        docker network create dashboard-net 2>/dev/null || true
-        docker rm -f plan-dev-postgres 2>/dev/null || true
-        docker run -d --name plan-dev-postgres --network dashboard-net -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=dashboard -p 5432:5432 postgres:16-alpine
-        
-        # Wait for postgres to be ready
-        for i in $(seq 1 30); do
-            docker exec plan-dev-postgres pg_isready -U postgres && break
-            sleep 1
-        done
-        
-        # Run schema.sql (relativ sökväg: Tilt kör resursen i Tiltfile-katalogen)
-        docker exec -i plan-dev-postgres psql -U postgres -d dashboard < schema.sql
-        echo 'PostgreSQL started with schema'
-    """],
-    labels = ["Database"],
+    "dev-secrets",
+    cmd = "./create-dev-secrets.sh",
+    labels = ["Secrets"],
     auto_init = True,
 )
 
-# pg-view setup
-local_resource(
-    "pgview",
-    cmd = ["sh", "-c", """
-        docker rm -f pgview 2>/dev/null || true
-        docker run -d --name pgview --network dashboard-net -p 5050:3000 -e DB_URL=postgresql://postgres:postgres@plan-dev-postgres:5432/dashboard lcurrol/pg-view
-        echo 'pg-view started successfully'
-    """],
-    labels = ["Database"],
-    auto_init = True,
-    resource_deps = ["postgres"],
-)
+# =============================================================================
+# Konfiguration
+# =============================================================================
 
-# Nuxt dev server
-local_resource(
-    "dev",
-    serve_cmd = ["sh", "-c", "NUXT_IGNORE_LOCK=1 nub run dev --port 40807"],
-    serve_dir = "../../src/nuxt",
-    labels = ["Frontend"],
-    auto_init = True,
+# Fast port: dynamisk allokering ger nya portar varje gång Tilt startar,
+# vilket bryter bookmarks och cookies. Port 3100 används av plan.
+dashboard_port = "3300"
+_tracker["allocated"]["dashboard"] = "{0}:3000".format(dashboard_port)
+
+k8s_yaml(kustomize(".",
+        flags=["--load-restrictor", "LoadRestrictionsNone", "--enable-helm"]))
+
+
+k8s_resource(
+    "dashboard-app",
+    new_name="dashboard",
+    port_forwards=_tracker["allocated"].get("dashboard"),
+    links=[
+        link("http://localhost:" + dashboard_port, "Dashboard"),
+        link("http://localhost:" + dashboard_port + "/delivery", "Leveransvyn"),
+    ],
+    resource_deps=["dev-secrets"],
 )

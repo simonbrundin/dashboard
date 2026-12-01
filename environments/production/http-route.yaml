@@ -24,6 +24,7 @@ spec:
             type: PathPrefix
             value: /
       timeouts:
-        # Dashboardens SSR kan blocka på DB/API-anrop (t.ex. ikon-CDN, uptime-kuma).
+        # Dashboardens SSR kan blocka på DB/API-anrop (t.ex. ikon-CDN
+        # och uptime-kuma).
         # 30 s gav 504 under perioder med nätverksproblem.
         request: 120s

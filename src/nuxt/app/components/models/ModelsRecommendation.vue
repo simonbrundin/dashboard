@@ -7,12 +7,17 @@ import {
   formatModelName,
   metricUnitLabel
 } from '~/utils/modelFormatters'
-import { AGENT_BENCHMARKS } from '~/utils/agentBenchmarks'
+import { AGENT_BENCHMARKS, benchmarkHasMeasurements, modelsForBenchmark } from '~/utils/agentBenchmarks'
 import { getModelUsageLimits, usageLimitRows } from '~/utils/usageLimits'
 import { useAgentBenchmarkId, useAgentTasksPerDay } from '~/composables/useAgentBenchmark'
 
 const props = defineProps<{
   models: ModelData[]
+  /**
+   * The PinchBench rows. They are their own list, because a PinchBench run
+   * is not a catalog model.
+   */
+  pinchBenchModels?: ModelData[]
 }>()
 
 // The quality bar: "at least as smart as this model". Without a reference the
@@ -25,10 +30,15 @@ const benchmarkId = useAgentBenchmarkId()
 // How many agent tasks the user runs per day.
 const tasksPerDay = useAgentTasksPerDay()
 
+// The models of the chosen benchmark. PinchBench has its own list of runs.
+const activeModels = computed<ModelData[]>(() =>
+  modelsForBenchmark(benchmarkId.value, props.models, props.pinchBenchModels ?? [])
+)
+
 // Reference candidates: every model that has a score in at least one of the
 // agent benchmarks.
 const candidates = computed(() => {
-  const scored = props.models.filter(model =>
+  const scored = activeModels.value.filter(model =>
     AGENT_BENCHMARKS.some(benchmark => benchmark.score(model) != null)
   )
   return scored.sort((a, b) => {
@@ -45,14 +55,23 @@ const candidates = computed(() => {
 // The benchmarks the chosen reference model is measured in. Without a
 // reference every benchmark with measurements is available.
 const availableBenchmarks = computed(() => {
-  if (referenceSlug.value === null) {
-    return AGENT_BENCHMARKS.filter(benchmark =>
-      props.models.some(model => benchmark.score(model) != null)
-    )
-  }
+  const withMeasurements = AGENT_BENCHMARKS.filter(benchmark =>
+    benchmarkHasMeasurements(benchmark, props.models, props.pinchBenchModels ?? [])
+  )
+  if (referenceSlug.value === null) return withMeasurements
+
   const reference = candidates.value.find(model => model.slug === referenceSlug.value)
-  if (!reference) return []
-  return AGENT_BENCHMARKS.filter(benchmark => benchmark.score(reference) != null)
+  if (!reference) return withMeasurements
+  return withMeasurements.filter(benchmark => benchmark.score(reference) != null)
+})
+
+// A reference from another benchmark cannot be used here: the bar must come
+// from the same benchmark as the costs.
+watch(activeModels, models => {
+  if (referenceSlug.value === null) return
+  if (!models.some(model => model.slug === referenceSlug.value)) {
+    referenceSlug.value = null
+  }
 })
 
 watch(availableBenchmarks, (list) => {
@@ -63,7 +82,7 @@ watch(availableBenchmarks, (list) => {
 
 const result = computed(() =>
   buildRecommendation(
-    props.models,
+    activeModels.value,
     referenceSlug.value,
     tasksPerDay.value,
     benchmarkId.value
@@ -203,7 +222,7 @@ const frontierOptions = computed(() =>
     <p class="text-xs text-muted-foreground mb-5 border-l-2 border-border pl-3">
       En <strong class="text-foreground">agentkörning</strong> är ett försök på en uppgift, och den
       kan misslyckas. En <strong class="text-foreground">lyckad uppgift</strong> är en körning som
-      löste uppgiften - på Terminal-Bench lyckas omkring 65 % av körningarna. Ett
+      löste uppgiften - andelen lyckade körningar beror på benchmarket. Ett
       <strong class="text-foreground">anrop</strong> är ett API-anrop mot leverantören, och en
       körning består av många anrop. Slidaren räknar körningar, alltså försök.
     </p>

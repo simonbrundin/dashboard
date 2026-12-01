@@ -1,0 +1,80 @@
+# Dev-versionen av dashboarden.
+#
+# - Image byggs av Tilt från src/nuxt och hämtas från den delade registryn.
+# - imagePullSecrets tas bort: Kind-klustret drar inte bilder från GHCR.
+# - DATABASE_URL kommer från det lokala dev-secretet (inte krypterat).
+# - GitHub-token är valfri: saknas den leveransvyn bara publika repos.
+# - Init-containern applicerar det kanoniska schemat (base/db/schema.sql)
+#   när databasen svarar. Atlas kan inte göra det i dev: det kopplar mot
+#   databasen direkt och ställer sig i Stalled om CNPG inte är uppe än.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dashboard-app
+spec:
+  template:
+    spec:
+      imagePullSecrets: null
+      initContainers:
+        - name: schema
+          image: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie
+          command:
+            - sh
+            - -c
+            - |
+              until pg_isready -d "$DATABASE_URL" -U app; do sleep 2; done
+              psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f /schema/schema.sql
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: dashboard-db-app
+                  key: uri
+          volumeMounts:
+            - name: schema
+              mountPath: /schema
+              readOnly: true
+      containers:
+        - name: dashboard-app
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: NODE_ENV
+              value: "production"
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: dashboard-db-app
+                  key: uri
+            # Pekar på prod-klustret (cluster1) så att /delivery visar
+            # riktiga applikationer och deploymentar.
+            - name: KUBECONFIG
+              value: /etc/dashboard/kubeconfig
+          envFrom:
+            - secretRef:
+                name: dashboard-dev
+                optional: true
+          volumeMounts:
+            - name: kubeconfig
+              mountPath: /etc/dashboard
+              readOnly: true
+            - name: talosconfig
+              mountPath: /home/nuxt/.talos
+              readOnly: true
+      volumes:
+        - name: schema
+          configMap:
+            name: dashboard-db-schema
+        - name: kubeconfig
+          secret:
+            secretName: dashboard-cluster
+            optional: true
+            items:
+              - key: kubeconfig
+                path: kubeconfig
+        - name: talosconfig
+          secret:
+            secretName: dashboard-cluster
+            optional: true
+            items:
+              - key: config
+                path: config

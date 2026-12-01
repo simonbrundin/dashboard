@@ -1,0 +1,16 @@
+apiVersion: db.atlasgo.io/v1alpha1
+kind: AtlasSchema
+metadata:
+  name: dashboard-db-schema
+  namespace: dashboard
+spec:
+  urlFrom:
+    secretKeyRef:
+      key: uri
+      name: dashboard-db-user
+  schema:
+    configMapKeyRef:
+      key: schema.sql
+      name: dashboard-db-schema
+  schemas:
+    - "public"

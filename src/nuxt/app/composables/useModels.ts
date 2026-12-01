@@ -1,9 +1,11 @@
-import type { ModelData } from '~/data/models'
+import type { ModelData, PinchBenchResult } from '~/data/models'
 import { getMeasuredTaskCost, getTaskCost, hasAnyCodingScore } from '~/utils/modelScoring'
+import { toPinchBenchModels } from '~/utils/pinchBenchModels'
 
 export function useModels() {
   // State
   const modelsData = ref<ModelData[]>([])
+  const pinchBenchData = ref<PinchBenchResult[]>([])
   const metaData = ref<{ source: string; updatedAt: string; totalModels: number } | null>(null)
   const isLoading = ref(false)
   const error = ref<string | null>(null)
@@ -60,6 +62,7 @@ export function useModels() {
         updatedAt: string
         totalModels: number
         models: ModelData[]
+        pinchBench?: PinchBenchResult[]
       }>('/api/models')
 
       if (!Array.isArray(data.models)) {
@@ -67,6 +70,7 @@ export function useModels() {
       }
 
       modelsData.value = data.models
+      pinchBenchData.value = Array.isArray(data.pinchBench) ? data.pinchBench : []
       metaData.value = {
         source: data.source || 'artificialanalysis.ai',
         updatedAt: data.updatedAt,
@@ -79,6 +83,12 @@ export function useModels() {
       isLoading.value = false
     }
   }
+
+  // The PinchBench measurements as model rows. They are their own list: a
+  // PinchBench run is not an Artificial Analysis model.
+  const pinchBenchModels = computed<ModelData[]>(() =>
+    toPinchBenchModels(pinchBenchData.value, modelsData.value)
+  )
 
   // Get stats from API
   async function getStats() {
@@ -94,6 +104,8 @@ export function useModels() {
 
   return {
     modelsData,
+    pinchBenchData,
+    pinchBenchModels,
     metaData,
     isLoading,
     error,

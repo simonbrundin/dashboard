@@ -1,0 +1,33 @@
+# Utvecklingsmiljö för dashboarden.
+#
+# Samma mönster som plan/repo-template: allt körs i det delade Kind-klustret
+# (devenv) och deployas av Tilt. Skillnaden mot prod är bara overlayen.
+
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: dashboard-dev
+
+resources:
+  - ../base
+  - db
+
+patches:
+  - path: patches/deployment.yaml
+  # Kustomizes namespace-transformer skriver inte om subjektets namespace i
+  # ClusterRoleBinding, så dev-bundningen pekar explicit på dev-namespace.
+  - target:
+      group: rbac.authorization.k8s.io
+      kind: ClusterRoleBinding
+      name: dashboard-flux-reader
+    patch: |-
+      - op: replace
+        path: /subjects/0/namespace
+        value: dashboard-dev
+
+# Images byggs av Tilt (docker_build) och pushas till den delade registryn
+# i devenv.
+images:
+  - name: ghcr.io/simonbrundin/dashboard
+    newName: dashboard-app
+    newTag: latest

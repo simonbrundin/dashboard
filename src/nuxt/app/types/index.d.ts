@@ -172,6 +172,89 @@ export interface FluxHelmRelease {
 	message?: string;
 }
 
+// Delivery Hub (leveransöversikt)
+export interface DeliveryRepository {
+	name: string;
+	fullName: string;
+	description: string | null;
+	url: string;
+	private: boolean;
+	language: string | null;
+	defaultBranch: string;
+	updatedAt: string;
+	openPullRequests: number;
+}
+
+export interface DeliveryApplication {
+	name: string;
+	repo: string | null;
+	namespace: string;
+	branch: string;
+	commit: string;
+	ready: boolean;
+	status: FluxResourceStatus;
+	lastReconciled: string | null;
+	url: string | null;
+}
+
+export interface DeliveryEnvironment {
+	namespace: string;
+	app: string;
+	repo: string | null;
+	prNumber: number | null;
+	branch: string | null;
+	commit: string | null;
+	owner: string | null;
+	healthy: boolean;
+	url: string | null;
+	createdAt: string | null;
+	images: string[];
+}
+
+export interface DeliveryPullRequest {
+	repo: string;
+	number: number;
+	title: string;
+	author: string;
+	url: string;
+	branch: string | null;
+	commit: string | null;
+	draft: boolean;
+	createdAt: string;
+	updatedAt: string;
+	mergedAt: string | null;
+}
+
+export interface DeliveryDeployment {
+	app: string;
+	repo: string | null;
+	namespace: string;
+	branch: string;
+	commit: string;
+	reconciledAt: string | null;
+	success: boolean;
+	prNumber: number | null;
+	prTitle: string | null;
+	prAuthor: string | null;
+	prUrl: string | null;
+}
+
+export interface DeliveryOverview {
+	summary: {
+		repositories: number;
+		applications: number;
+		healthyApplications: number;
+		environments: number;
+		openPullRequests: number;
+	};
+	repositories: DeliveryRepository[];
+	applications: DeliveryApplication[];
+	environments: DeliveryEnvironment[];
+	openPullRequests: DeliveryPullRequest[];
+	mergedPullRequests: DeliveryPullRequest[];
+	deployments: DeliveryDeployment[];
+}
+
 // PXE-server typer
 export type PxeCheckStatus = "ok" | "fail" | "unknown";
 

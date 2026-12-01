@@ -1,0 +1,22 @@
+# PostgreSQL för dev. Klustret lever i det delade Kind-klustret (devenv),
+# där CNPG och Atlas-operatören redan är installerade.
+#
+# Applikationsrollen "app" äger databasen, så Atlas kan applicera schemat
+# utan extra GRANT.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: db
+spec:
+  instances: 1
+
+  bootstrap:
+    initdb:
+      database: dashboard
+      owner: app
+      secret:
+        name: dashboard-db-app
+
+  storage:
+    storageClass: cnpg
+    size: 1Gi

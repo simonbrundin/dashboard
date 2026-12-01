@@ -19,9 +19,10 @@ import {
   type CodingBenchmarkCosts
 } from '../../utils/benchmarkCosts'
 import { fetchCodingAgentBenchmarks, type CodingAgentBenchmark } from '../../utils/fetchCodingAgents'
+import { importPinchBench, relinkPinchBenchResults } from '../../utils/fetchPinchBench'
 
 interface ProgressPayload {
-  phase: 'fetching' | 'adding_models' | 'scraping_prices' | 'done' | 'error'
+  phase: 'fetching' | 'adding_models' | 'scraping_prices' | 'pinch_bench' | 'done' | 'error'
   message: string
   progress: number
   total: number
@@ -125,10 +126,32 @@ async function scrapeMissingPrices(stream: ProgressStream): Promise<{ pricesAdde
 
 export default defineEventHandler(async (event) => {
   const stream = createProgressStream(event)
+  let pinchSummary: string | null = null
 
   try {
-    const apiKey = requireApiKey()
     await ensureModelsSchema()
+
+    // PinchBench is imported first and on its own: it needs no API key, so a
+    // rate limited Artificial Analysis sync must not throw away its data.
+    try {
+      sendProgress(stream, {
+        phase: 'pinch_bench',
+        message: 'Hämtar PinchBench 2.0.0 (OpenClaw)...',
+        progress: 0,
+        total: 0
+      })
+      const summary = await importPinchBench()
+      pinchSummary =
+        `PinchBench: ${summary.models} modeller, ${summary.runs} körningar, ` +
+        `${summary.matched} kopplade till katalogen`
+    } catch (error: unknown) {
+      console.error('Failed to import PinchBench:', error)
+      pinchSummary = `PinchBench misslyckades: ${error instanceof Error ? error.message : 'okänt fel'}`
+    }
+
+    // The API key is only needed for Artificial Analysis, so it is checked
+    // after PinchBench has been imported.
+    const apiKey = requireApiKey()
 
     sendProgress(stream, { phase: 'fetching', message: 'Hämtar modeller från Artificial Analysis...', progress: 0, total: 0 })
     // A user-triggered sync always bypasses the AA cache: the catalog changes
@@ -152,8 +175,19 @@ export default defineEventHandler(async (event) => {
 
     const { pricesAdded, total } = await scrapeMissingPrices(stream)
 
+    // The catalog may have changed during the sync, so the link between the
+    // PinchBench measurements and the models is refreshed.
+    try {
+      await relinkPinchBenchResults()
+    } catch (error: unknown) {
+      console.error('Failed to relink PinchBench results:', error)
+    }
+
     const removedCount = removedRows.length
-    const summary = `Synkat klart: ${models.length} modeller, ${newModelsAdded} nya, ${removedCount} borttagna, ${pricesAdded} priser hämtade`
+    const summary =
+      `Synkat klart: ${models.length} modeller, ${newModelsAdded} nya, ` +
+      `${removedCount} borttagna, ${pricesAdded} priser hämtade` +
+      (pinchSummary ? ` · ${pinchSummary}` : '')
 
     sendProgress(stream, {
       phase: 'done',
@@ -167,13 +201,16 @@ export default defineEventHandler(async (event) => {
   } catch (error: unknown) {
     console.error('Failed to fetch more:', error)
     const errorMessage = error instanceof Error ? error.message : 'Misslyckades'
+    // A failed Artificial Analysis sync does not undo the PinchBench import,
+    // so the summary is kept in the message.
+    const message = pinchSummary ? `${errorMessage} · ${pinchSummary}` : errorMessage
     sendProgress(stream, {
       phase: 'error',
-      message: errorMessage,
+      message,
       progress: 0,
       total: 0,
       success: false,
-      error: errorMessage
+      error: message
     })
   } finally {
     event.node.res.end()
