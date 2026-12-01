@@ -35,6 +35,13 @@ const links = [[{
     open.value = false
   }
 }, {
+  label: 'Delivery',
+  icon: 'i-lucide-rocket',
+  to: '/delivery',
+  onSelect: () => {
+    open.value = false
+  }
+}, {
   label: 'GitHub Repos',
   icon: 'i-lucide-git-branch',
   to: '/github-repos',
