@@ -1,0 +1,13 @@
+extends: default
+
+# Krypterade secrets (SOPS) går inte att radbryta - ENC[]-raderna är
+# base64 och kan vara flera tusen tecken långa. De filerna ignoreras
+# därför helt.
+ignore-from-file: .yamllintignore
+
+rules:
+  # repot använder inte "---" i YAML-filer (kustomize, k8s-manifest),
+  # så varningen är ren brus.
+  document-start: disable
+  line-length:
+    max: 120

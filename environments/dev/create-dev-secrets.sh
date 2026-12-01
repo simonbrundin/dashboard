@@ -10,8 +10,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 ENV_FILE=".env"
-KUBECONFIG_FILE=".env.kubeconfig"
-TALOSCONFIG_FILE="$HOME/.talos/config"
+TALOS_ADMIN_CONFIG="$HOME/.talos/config"
+TALOS_CONFIG="$HOME/.talos/config-reader"
 NAMESPACE="dashboard-dev"
 SECRET="dashboard-dev"
 CLUSTER_SECRET="dashboard-cluster"
@@ -60,19 +60,76 @@ fi
 #
 # Dev-poden ska fråga prod-klustret (cluster1), inte det delade
 # Kind-klustret den ligger i - annars visar /delivery noll applikationer
-# eftersom Kind-klustret inte har någon Flux. Talos-configen gör att
-# /talos kan läsa noderna.
+# eftersom Kind-klustret inte har någon Flux.
+#
+# Kubectl körs med en token för prod-ns ServiceAccount "dashboard", som
+# bara har läsrätt (dashboard-flux-reader). Inte admin-kubeconfigen -
+# dev-poden ska inte kunna skriva till prod-klustret.
+#
+# Talos-configen gör att /talos kan läsa noderna. Dev använder rollen
+# os:reader - den läser noder och services men kan inte reboota noder
+# eller läsa filinnehåll (/proc). Uppgifterna om resurser (/proc) syns
+# därför inte i dev; i prod har podden os:admin eftersom sidan även
+# kan reboota och uppgradera noder.
+#
+# Reader-configen genereras från admin-configen (den är bara signerad,
+# ingen hemlighet skrivs ut).
+if [ ! -f "$TALOS_CONFIG" ]; then
+    if [ -f "$TALOS_ADMIN_CONFIG" ] && command -v talosctl >/dev/null 2>&1; then
+        talosctl --talosconfig "$TALOS_ADMIN_CONFIG" -n 10.10.10.11 \
+            config new "$TALOS_CONFIG" --roles os:reader --crt-ttl 8760h \
+            >/dev/null 2>&1 \
+            && echo "skapade reader-config $TALOS_CONFIG" \
+            || echo "varning: kunde inte skapa Talos reader-config"
+    else
+        echo "varning: $TALOS_ADMIN_CONFIG saknas - /talos ser inga noder i dev"
+    fi
+fi
 # ---------------------------------------------------------------------
-if [ ! -f "$KUBECONFIG_FILE" ] || [ ! -f "$TALOSCONFIG_FILE" ]; then
-    echo "varning: $KUBECONFIG_FILE eller $TALOSCONFIG_FILE saknas - /delivery och /talos ser ingen produktionsdata"
+if ! kubectl --context admin@cluster1 version >/dev/null 2>&1; then
+    echo "varning: prod-klustret (admin@cluster1) är inte nåbart - /delivery och /talos ser ingen produktionsdata"
 else
-    kubectl "${context_args[@]}" create secret generic "$CLUSTER_SECRET" \
-        --namespace "$NAMESPACE" \
-        --from-file=kubeconfig="$KUBECONFIG_FILE" \
-        --from-file=config="$TALOSCONFIG_FILE" \
-        --dry-run=client -o yaml | kubectl "${context_args[@]}" apply -f - >/dev/null
+    token="$(kubectl --context admin@cluster1 create token dashboard \
+        --namespace dashboard --duration 8760h 2>/dev/null)"
 
-    echo "secret $CLUSTER_SECRET uppdaterad i $NAMESPACE"
+    if [ -z "$token" ]; then
+        echo "varning: kunde inte skapa token för dashboard-SA - /delivery ser ingen produktionsdata"
+    else
+        ca="$(kubectl --context admin@cluster1 config view --raw --flatten \
+            --minify --context admin@cluster1 \
+            -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')"
+
+        kubeconfig_file="$(mktemp)"
+        cat > "$kubeconfig_file" <<KUBECONFIG
+apiVersion: v1
+kind: Config
+clusters:
+  - name: cluster1
+    cluster:
+      server: https://10.10.10.10:6443
+      certificate-authority-data: $ca
+contexts:
+  - name: dashboard
+    context:
+      cluster: cluster1
+      user: dashboard
+current-context: dashboard
+users:
+  - name: dashboard
+    user:
+      token: $token
+KUBECONFIG
+
+        kubectl "${context_args[@]}" create secret generic "$CLUSTER_SECRET" \
+            --namespace "$NAMESPACE" \
+            --from-file=kubeconfig="$kubeconfig_file" \
+            --from-file=config="$TALOS_CONFIG" \
+            --dry-run=client -o yaml | kubectl "${context_args[@]}" apply -f - >/dev/null
+
+        rm -f "$kubeconfig_file"
+
+        echo "secret $CLUSTER_SECRET uppdaterad i $NAMESPACE"
+    fi
 fi
 
 # Podden läser secreten vid start - en ändrad token syns först efter en

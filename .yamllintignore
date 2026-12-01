@@ -1,0 +1,4 @@
+# Krypterade SOPS-secrets: raderna är ENC[]-blobar och går inte att
+# radbryta.
+environments/production/secrets/*.enc.yaml
+environments/production/db/*.enc.yaml
