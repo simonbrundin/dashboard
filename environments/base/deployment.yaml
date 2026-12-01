@@ -14,8 +14,6 @@ spec:
         app: dashboard-app
     spec:
       serviceAccountName: dashboard
-      imagePullSecrets:
-        - name: ghcr-secret
       containers:
         - name: dashboard-app
           image: ghcr.io/simonbrundin/dashboard:frontend-TODO
