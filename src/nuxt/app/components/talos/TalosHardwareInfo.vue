@@ -82,7 +82,7 @@ const hasHardwareData = computed(() => {
           size="xs"
           square
           :loading="pending"
-          @click="refresh"
+          @click="refresh()"
         >
           <UIcon name="i-lucide-refresh-cw" class="size-4" />
         </UButton>

@@ -44,19 +44,19 @@ function toggleAutoRefresh() {
 function formatTimestamp(log: string): { time: string; message: string } {
   // Try to extract timestamp from log line
   const match = log.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?)\s*(.*)$/)
-  if (match) {
+  if (match?.[1]) {
     return {
       time: new Date(match[1]).toLocaleTimeString(),
-      message: match[2]
+      message: match[2] ?? ''
     }
   }
-  
+
   // Try common log formats
   const commonMatch = log.match(/^(\d{2}:\d{2}:\d{2})\s*(.*)$/)
-  if (commonMatch) {
+  if (commonMatch?.[1]) {
     return {
       time: commonMatch[1],
-      message: commonMatch[2]
+      message: commonMatch[2] ?? ''
     }
   }
   

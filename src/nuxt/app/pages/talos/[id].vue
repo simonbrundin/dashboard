@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { TalosNodeDetail } from '~/server/api/talos/node/[name].get'
+import type { TalosNodeDetail } from '#shared/types/talos'
 
 const route = useRoute()
 const nodeId = computed(() => route.params.id as string)
@@ -17,11 +17,6 @@ const actionError = ref<string | null>(null)
 const actionSuccess = ref<string | null>(null)
 
 const services = computed(() => data.value?.services || [])
-
-const filteredServices = computed(() => {
-  if (selectedService.value === 'all') return services.value
-  return services.value.filter((s) => s.name === selectedService.value)
-})
 
 const isOnline = computed(() => data.value?.phase === 'running')
 
@@ -123,10 +118,10 @@ async function handleShutdown() {
                 size="sm"
                 icon="i-lucide-refresh-cw"
                 :loading="pending"
-                @click="refresh"
+                @click="refresh()"
               />
               <UButton
-                variant="secondary"
+                variant="outline"
                 size="sm"
                 icon="i-lucide-rotate-cw"
                 :loading="isPerformingAction"
@@ -136,7 +131,7 @@ async function handleShutdown() {
                 Reboot
               </UButton>
               <UButton
-                variant="secondary"
+                variant="outline"
                 size="sm"
                 icon="i-lucide-power-off"
                 :loading="isPerformingAction"
@@ -232,7 +227,7 @@ async function handleShutdown() {
               <div class="space-y-2">
                 <div class="text-2xl font-bold">{{ data.resources?.memoryUsage || 0 }}%</div>
                 <UProgress
-                  :modelValue="data.resources?.memoryUsage || 0"
+                  :model-value="data.resources?.memoryUsage || 0"
                   :max="100"
                   :color="(data.resources?.memoryUsage || 0) > 80 ? 'error' : (data.resources?.memoryUsage || 0) > 60 ? 'warning' : 'primary'"
                   size="sm"
@@ -284,7 +279,7 @@ async function handleShutdown() {
           <UCard>
             <TalosLogsViewer
               :node-id="nodeId"
-              :service="selectedService === 'all' ? 'machined' : selectedService"
+              service="machined"
             />
           </UCard>
         </div>

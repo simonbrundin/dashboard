@@ -1,23 +1,7 @@
 <script setup lang="ts">
-interface UpgradeStatus {
-  talos: {
-    currentVersion: string
-    latestVersion: string
-    canUpgrade: boolean
-    upgradeAvailable: boolean
-    phase?: string
-    step?: string
-  } | null
-  kubernetes: {
-    currentVersion: string
-    ready: boolean
-    phase?: string
-    step?: string
-  } | null
-  clusterReady: boolean
-}
+import type { UpgradeStatusResponse } from '#shared/types/talos'
 
-const { data, pending, refresh } = await useAsyncData<UpgradeStatus>(
+const { data, refresh } = await useAsyncData<UpgradeStatusResponse>(
   'talos-upgrade-status',
   () => $fetch('/api/talos/upgrade-status'),
   {
@@ -29,10 +13,6 @@ const { data, pending, refresh } = await useAsyncData<UpgradeStatus>(
     }),
   },
 )
-
-const hasUpgradeAvailable = computed(() => {
-  return data.value?.talos?.upgradeAvailable
-})
 
 const isRefreshing = ref(false)
 const isPerformingAction = ref(false)
@@ -48,27 +28,6 @@ async function refreshStatus() {
   }
 }
 
-async function cancelTalosUpgrade() {
-  if (!confirm('Cancel the current Talos upgrade?')) return
-
-  isPerformingAction.value = true
-  actionMessage.value = null
-  actionError.value = null
-
-  try {
-    const result = await $fetch<{ success: boolean; message: string }>('/api/talos/upgrade-actions', {
-      method: 'POST',
-      body: { action: 'cancel-talos-upgrade' },
-    })
-    actionMessage.value = result.message
-    await refresh()
-  } catch (err: unknown) {
-    actionError.value = (err as { message?: string })?.message || 'Failed to cancel upgrade'
-  } finally {
-    isPerformingAction.value = false
-  }
-}
-
 async function revertTalosUpgrade() {
   if (!confirm('Revert Talos to the previous version? This will reboot the node.')) return
 
@@ -77,9 +36,9 @@ async function revertTalosUpgrade() {
   actionError.value = null
 
   try {
-    const result = await $fetch<{ success: boolean; message: string }>('/api/talos/upgrade-actions', {
+    const result = await $fetch<{ success: boolean; message: string }>('/api/talos/upgrade', {
       method: 'POST',
-      body: { action: 'revert-talos-upgrade' },
+      body: { action: 'revert-talos' },
     })
     actionMessage.value = result.message
     await refresh()
@@ -98,9 +57,9 @@ async function startTalosUpgrade() {
   actionError.value = null
 
   try {
-    const result = await $fetch<{ success: boolean; message: string }>('/api/talos/upgrade-actions', {
+    const result = await $fetch<{ success: boolean; message: string }>('/api/talos/upgrade', {
       method: 'POST',
-      body: { action: 'apply-config', version: data.value?.talos?.latestVersion },
+      body: { action: 'upgrade-talos', version: data.value?.talos?.latestVersion },
     })
     actionMessage.value = result.message
     await refresh()
@@ -180,16 +139,26 @@ onUnmounted(() => {
         </UBadge>
       </div>
 
-      <template v-if="data.talos.upgradeAvailable" #footer>
+      <template #footer>
         <div class="space-y-2">
           <div class="flex items-center gap-2">
             <UButton
+              v-if="data.talos.upgradeAvailable"
               size="sm"
               :loading="isPerformingAction"
               @click="startTalosUpgrade"
             >
               <UIcon name="i-lucide-download" class="size-4 mr-2" />
               Upgrade Talos
+            </UButton>
+            <UButton
+              size="sm"
+              variant="outline"
+              :loading="isPerformingAction"
+              @click="revertTalosUpgrade"
+            >
+              <UIcon name="i-lucide-undo-2" class="size-4 mr-2" />
+              Rollback
             </UButton>
             <span class="text-xs text-muted">
               Upgrades are applied node-by-node with automatic rollback on failure
@@ -200,33 +169,6 @@ onUnmounted(() => {
           </div>
           <div v-if="actionError" class="p-2 rounded bg-error/10 text-error text-sm">
             {{ actionError }}
-          </div>
-        </div>
-      </template>
-
-      <template v-if="data.talos.phase === 'upgrading'" #footer>
-        <div class="flex items-center justify-between">
-          <div class="flex items-center gap-2">
-            <UIcon name="i-lucide-loader" class="size-4 animate-spin text-warning" />
-            <span class="text-sm">{{ data.talos.step || 'Upgrading...' }}</span>
-          </div>
-          <div class="flex gap-2">
-            <UButton
-              size="xs"
-              variant="secondary"
-              :loading="isPerformingAction"
-              @click="cancelTalosUpgrade"
-            >
-              Cancel
-            </UButton>
-            <UButton
-              size="xs"
-              variant="secondary"
-              :loading="isPerformingAction"
-              @click="revertTalosUpgrade"
-            >
-              Revert
-            </UButton>
           </div>
         </div>
       </template>

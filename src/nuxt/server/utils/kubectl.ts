@@ -19,6 +19,41 @@ export function kubeconfigPath(
 }
 
 /**
+ * Kör kubectl och returnerar utdata som text.
+ *
+ * Används för kommandon som inte svarar med JSON, t.ex. cordon/drain.
+ * Argumenten ska alltid vara hårdkodade - inget användardata går in här.
+ */
+export async function kubectlText(
+	args: string[],
+): Promise<{ stdout: string; stderr: string; success: boolean }> {
+	const kubeconfig = kubeconfigPath();
+
+	try {
+		const { stdout, stderr } = await execFileAsync(
+			"kubectl",
+			kubeconfig ? ["--kubeconfig", kubeconfig, ...args] : args,
+			{
+				timeout: 30000,
+				maxBuffer: 32 * 1024 * 1024,
+				env: kubeconfig
+					? process.env
+					: { ...process.env, KUBECONFIG: undefined },
+			},
+		);
+
+		return { stdout, stderr, success: true };
+	} catch (error: unknown) {
+		const err = error as { stdout?: string; stderr?: string; message?: string };
+		return {
+			stdout: err.stdout ?? "",
+			stderr: err.stderr ?? err.message ?? "",
+			success: false,
+		};
+	}
+}
+
+/**
  * Kör kubectl och tolkar svaret som JSON.
  * Returnerar null om kubectl saknas eller svaret inte är JSON.
  *

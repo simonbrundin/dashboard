@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { TalosNode } from '~/server/api/talos/nodes.get'
+import type { TalosNode } from '#shared/types/talos'
 
 const props = defineProps<{
   node: TalosNode
@@ -144,8 +144,6 @@ async function handleUncordon() {
     isPerformingAction.value = false
   }
 }
-
-const isDrained = ref(false) // This would come from actual cluster state
 </script>
 
 <template>
@@ -237,7 +235,7 @@ const isDrained = ref(false) // This would come from actual cluster state
             <span>{{ node.resources.memoryUsed }} / {{ node.resources.memoryTotal }} GB</span>
           </div>
           <UProgress
-            :modelValue="node.resources.memoryUsage"
+            :model-value="node.resources.memoryUsage"
             :max="100"
             :color="node.resources.memoryUsage > 80 ? 'error' : node.resources.memoryUsage > 60 ? 'warning' : 'primary'"
             size="sm"

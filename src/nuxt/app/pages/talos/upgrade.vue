@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import type { TalosNode, TalosClusterStatus } from '~/server/api/talos/nodes.get'
+import type {
+  TalosNode,
+  TalosClusterStatus,
+  VersionsResponse,
+} from '#shared/types/talos'
 
 interface TalosNodesResponse {
   nodes: TalosNode[]
   cluster: TalosClusterStatus
 }
 
-const { data, pending, refresh, error } = await useAsyncData<TalosNodesResponse>(
+const { data, refresh } = await useAsyncData<TalosNodesResponse>(
   'talos-nodes-upgrade',
   () => $fetch('/api/talos/nodes'),
   {
@@ -14,41 +18,23 @@ const { data, pending, refresh, error } = await useAsyncData<TalosNodesResponse>
   },
 )
 
-interface UpgradeStatus {
-  talos: {
-    current: string
-    latest: string
-    canUpgrade: boolean
-    upgradeAvailable: boolean
-  }
-  kubernetes: {
-    current: string
-    available: string[]
-  }
-}
+const { data: upgradeStatus, refresh: refreshUpgradeStatus } = await useFetch<VersionsResponse>('/api/talos/available-versions')
 
-const { data: upgradeStatus, refresh: refreshUpgradeStatus } = await useFetch<UpgradeStatus>('/api/talos/available-versions')
-
-const selectedTalosVersion = ref('v1.14.1')
-const selectedK8sVersion = ref('v1.35.0')
+const selectedTalosVersion = ref('')
+const selectedK8sVersion = ref('')
 const isUpgrading = ref(false)
 const upgradeMessage = ref('')
 const showConfirmTalos = ref(false)
 const showConfirmK8s = ref(false)
 
-const talosVersions = [
-  { label: 'v1.14.1 (latest)', value: 'v1.14.1' },
-  { label: 'v1.14.0 (current)', value: 'v1.14.0' },
-  { label: 'v1.13.2', value: 'v1.13.2' },
-  { label: 'v1.13.1', value: 'v1.13.1' },
-]
+// Versionerna kommer från API:et - listan är densamma som i API-svaret.
+const talosVersions = computed(() =>
+  (upgradeStatus.value?.talos?.available || []).map(v => `v${v}`),
+)
 
-const k8sVersions = [
-  { label: 'v1.35.0 (latest)', value: 'v1.35.0' },
-  { label: 'v1.34.1', value: 'v1.34.1' },
-  { label: 'v1.33.0', value: 'v1.33.0' },
-  { label: 'v1.32.2', value: 'v1.32.2' },
-]
+const k8sVersions = computed(() =>
+  (upgradeStatus.value?.kubernetes?.available || []).map(v => `v${v}`),
+)
 
 const allNodes = computed(() => data.value?.nodes || [])
 const onlineNodes = computed(() => allNodes.value.filter(n => n.online))
@@ -63,14 +49,19 @@ const talosUpgradeAction = computed(() => {
   if (!upgradeStatus.value?.talos) return 'Upgrade'
   const current = upgradeStatus.value.talos.current
   const latest = upgradeStatus.value.talos.latest
-  const [cMajor, cMinor] = current.split('.').map(Number)
-  const [lMajor, lMinor] = latest.split('.').map(Number)
+  const [cMajor = 0, cMinor = 0] = current.split('.').map(Number)
+  const [lMajor = 0, lMinor = 0] = latest.split('.').map(Number)
   if (lMajor > cMajor || lMinor > cMinor) return 'Upgrade'
   if (lMajor < cMajor || lMinor < cMinor) return 'Downgrade'
   return 'Unchanged'
 })
 
 async function performUpgrade(type: 'talos' | 'kubernetes', version: string) {
+  if (!version) {
+    upgradeMessage.value = 'Välj en version först.'
+    return
+  }
+
   isUpgrading.value = true
   upgradeMessage.value = ''
 
@@ -78,33 +69,18 @@ async function performUpgrade(type: 'talos' | 'kubernetes', version: string) {
     const action = type === 'talos' ? 'upgrade-talos' : 'upgrade-kubernetes'
     const response = await $fetch('/api/talos/upgrade', {
       method: 'POST',
-      body: {
-        action,
-        version: type === 'talos' ? selectedTalosVersion.value : selectedK8sVersion.value
-      }
+      body: { action, version }
     })
 
     upgradeMessage.value = response.message || `${type} upgrade initiated`
     await refreshUpgradeStatus()
-  } catch (error: any) {
+  } catch (err: unknown) {
+    const error = err as { data?: { message?: string }; message?: string }
     upgradeMessage.value = `Error: ${error.data?.message || error.message}`
   } finally {
     isUpgrading.value = false
     showConfirmTalos.value = false
     showConfirmK8s.value = false
-  }
-}
-
-async function cancelUpgrade() {
-  try {
-    const response = await $fetch('/api/talos/upgrade', {
-      method: 'POST',
-      body: { action: 'cancel-upgrade' }
-    })
-    upgradeMessage.value = response.message || 'Upgrade cancelled'
-    await refreshUpgradeStatus()
-  } catch (error: any) {
-    upgradeMessage.value = `Error: ${error.data?.message || error.message}`
   }
 }
 
@@ -202,9 +178,11 @@ onUnmounted(() => {
           </UCard>
 
           <!-- Messages -->
-          <div v-if="upgradeMessage" 
-               class="rounded-lg p-4"
-               :class="upgradeMessage.includes('Error') ? 'bg-error/10 border border-error/20' : 'bg-primary/10 border border-primary/20'">
+          <div
+            v-if="upgradeMessage"
+            class="rounded-lg p-4"
+            :class="upgradeMessage.includes('Error') ? 'bg-error/10 border border-error/20' : 'bg-primary/10 border border-primary/20'"
+          >
             <p class="text-sm" :class="upgradeMessage.includes('Error') ? 'text-error' : 'text-primary'">
               {{ upgradeMessage }}
             </p>
@@ -218,10 +196,10 @@ onUnmounted(() => {
                   <UIcon name="i-lucide-server" class="size-5 text-primary" />
                   <span class="font-semibold">Talos Upgrade</span>
                 </div>
-                <UBadge v-if="talosUpgradeAvailable" color="green" variant="subtle">
+                <UBadge v-if="talosUpgradeAvailable" color="success" variant="subtle">
                   Upgrade Available
                 </UBadge>
-                <UBadge v-else color="gray" variant="subtle">
+                <UBadge v-else color="neutral" variant="subtle">
                   Up to Date
                 </UBadge>
               </div>
@@ -288,10 +266,10 @@ onUnmounted(() => {
                     </div>
                   </div>
                   <div class="flex gap-2">
-                    <UButton color="red" @click="performUpgrade('talos', selectedTalosVersion)">
+                    <UButton color="error" @click="performUpgrade('talos', selectedTalosVersion)">
                       Confirm Upgrade
                     </UButton>
-                    <UButton color="gray" variant="outline" @click="showConfirmTalos = false">
+                    <UButton color="neutral" variant="outline" @click="showConfirmTalos = false">
                       Cancel
                     </UButton>
                   </div>
@@ -313,12 +291,12 @@ onUnmounted(() => {
               <div class="flex items-center justify-between p-4 rounded-lg bg-naturals-n2">
                 <div>
                   <div class="text-sm text-muted">Current Version</div>
-                  <div class="text-xl font-bold">{{ upgradeStatus?.kubernetes?.current || 'v1.35.2' }}</div>
+                  <div class="text-xl font-bold">{{ upgradeStatus?.kubernetes?.current || 'unknown' }}</div>
                 </div>
                 <UIcon name="i-lucide-arrow-right" class="size-6 text-muted" />
                 <div class="text-right">
                   <div class="text-sm text-muted">Target Version</div>
-                  <div class="text-xl font-bold text-success">v1.35.0</div>
+                  <div class="text-xl font-bold text-success">{{ selectedK8sVersion || '—' }}</div>
                 </div>
               </div>
 
@@ -364,37 +342,15 @@ onUnmounted(() => {
                     </div>
                   </div>
                   <div class="flex gap-2">
-                    <UButton color="red" @click="performUpgrade('kubernetes', selectedK8sVersion)">
+                    <UButton color="error" @click="performUpgrade('kubernetes', selectedK8sVersion)">
                       Confirm Upgrade
                     </UButton>
-                    <UButton color="gray" variant="outline" @click="showConfirmK8s = false">
+                    <UButton color="neutral" variant="outline" @click="showConfirmK8s = false">
                       Cancel
                     </UButton>
                   </div>
                 </div>
               </div>
-            </div>
-          </UCard>
-
-          <!-- Cancel Upgrade Section -->
-          <UCard v-if="isUpgrading" class="border-error/30 bg-error/5">
-            <template #header>
-              <div class="flex items-center gap-2 text-error">
-                <UIcon name="i-lucide-alert-circle" class="size-4" />
-                <span class="font-medium">Emergency Stop</span>
-              </div>
-            </template>
-
-            <div class="flex items-center justify-between">
-              <div>
-                <p class="text-sm text-muted">
-                  If something goes wrong during the upgrade, you can cancel it.
-                  Note: This may leave the cluster in an inconsistent state.
-                </p>
-              </div>
-              <UButton color="error" variant="outline" @click="cancelUpgrade">
-                Cancel Upgrade
-              </UButton>
             </div>
           </UCard>
 

@@ -37,16 +37,6 @@ function getOperationIcon(type: string) {
   }
 }
 
-function getStatusIcon(status: string) {
-  switch (status) {
-    case 'in_progress': return 'i-lucide-loader'
-    case 'completed': return 'i-lucide-check-circle'
-    case 'failed': return 'i-lucide-alert-circle'
-    case 'pending': return 'i-lucide-clock'
-    default: return 'i-lucide-help-circle'
-  }
-}
-
 function getStatusColor(status: string): 'success' | 'warning' | 'error' | 'neutral' {
   switch (status) {
     case 'in_progress': return 'warning'
@@ -94,7 +84,7 @@ onUnmounted(() => {
           size="xs"
           square
           :loading="pending"
-          @click="refresh"
+          @click="refresh()"
         >
           <UIcon name="i-lucide-refresh-cw" class="size-4" />
         </UButton>
@@ -137,7 +127,7 @@ onUnmounted(() => {
 
         <UProgress
           v-if="operation.status === 'in_progress' && operation.progress !== undefined"
-          :modelValue="operation.progress"
+          :model-value="operation.progress"
           :max="100"
           color="primary"
           size="sm"
