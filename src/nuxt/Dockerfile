@@ -7,12 +7,14 @@ ENV PATH="/root/.nub/bin:${PATH}"
 
 WORKDIR /app
 
-COPY package*.json ./
+COPY package.json nub.lock ./
 RUN nub install
 
 COPY . .
 
-RUN nub prepare && nub run build
+# npx (inte nub) - nub fångar upp anropet och kräver den genererade
+# tsconfig.json, som nuxt prepare inte har skapat än.
+RUN npx nuxt prepare && npx nuxt build
 
 FROM node:22-alpine AS runner
 
@@ -30,11 +32,19 @@ RUN apk add --no-cache curl && \
     install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl && \
     rm kubectl
 
+# talosctl behövs för Talos-API:t (noder, services, hardware). Utan
+# binaryn svarar API:erna tomt och sidan /talos visar alla noder som
+# offline. Versionen matchar klustret (v1.14.1).
+RUN ARCH=$(case $(uname -m) in x86_64) echo "amd64" ;; aarch64) echo "arm64" ;; esac) && \
+    curl -fsSL "https://github.com/siderolabs/talos/releases/download/v1.14.1/talosctl-linux-${ARCH}" \
+      -o /usr/local/bin/talosctl && \
+    chmod 0755 /usr/local/bin/talosctl
+
 COPY --from=builder /app/.output .output
 COPY --from=builder --chown=nuxt:nodejs /app/package.json .
 
-# Se environments/dev/Dockerfile: ikon-samlingarna måste finnas i runner-steget
-# annars svarar ikon-API:et 404 och SSR hämtar ikonerna från Iconifys CDN.
+# Ikon-samlingarna måste finnas i runner-steget, annars svarar ikon-API:et
+# 404 och SSR hämtar ikonerna från Iconifys CDN.
 COPY --from=builder --chown=nuxt:nodejs /app/node_modules/@iconify-json ./node_modules/@iconify-json
 
 USER nuxt

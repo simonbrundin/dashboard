@@ -1,8 +1,12 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
+namespace: dashboard
+
 resources:
-  - ../common
+  - ../base
+  - http-route.yaml
+  - security-policy.yaml
   - secrets
   - db
 

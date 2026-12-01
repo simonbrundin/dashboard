@@ -36,7 +36,10 @@ dashboard/
 ## Viktigt
 
 - Alla Nuxt-relaterade filer finns i `src/nuxt/`
-- Kör `nub run dev` för att starta utvecklingsserver
+- Utvecklingsmiljön körs i det delade Kind-klustret (`~/repos/devenv`):
+  `cd environments/dev && tilt up` - dashboarden nås på
+  `http://localhost:3300`
+- `nub run dev` startar en ren Nuxt-server utan databas (t.ex. för test)
 - Kör `nub install` för att installera dependencies
 
 <!-- wiki:start -->

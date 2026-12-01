@@ -20,3 +20,13 @@ rules:
     resources: ["pods"]
     verbs: ["get", "list", "watch"]
     resourceNames: []
+  # Leveransvyn: preview-miljöer och deras workloads
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["httproutes"]
+    verbs: ["get", "list", "watch"]

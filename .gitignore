@@ -58,6 +58,7 @@ playwright/.cache/
 # ESLint cache
 .eslintcache
 environments/dev/.env
+environments/dev/.env.kubeconfig
 
 # Worktree-specific tiltfiles (skapas per worktree)
 **/Tiltfile.local

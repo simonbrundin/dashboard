@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: dashboard-dev
+
+# Schemat (ConfigMap) kommer från ../base/db - det är samma fil i dev och
+# prod. Här ligger bara det som är specifikt för dev.
+#
+# Schemat appliceras av en init-container i deploymenten (se
+# patches/deployment.yaml) - den väntar på att databasen svarar, vilket
+# Atlas inte gör.
+resources:
+  - postgres-cluster.yaml
+  - app-secret.yaml

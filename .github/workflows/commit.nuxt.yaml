@@ -24,17 +24,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Copy app files to build context
-        run: |
-          mkdir -p environments/dev
-          cp -r src/nuxt/app environments/dev/
-          cp src/nuxt/nuxt.config.ts environments/dev/
-          cp src/nuxt/tsconfig.json environments/dev/
-          cp -r src/nuxt/server environments/dev/
-          # Nuxt 4 har en shared/-katalog som importeras av server/ och app/
-          cp -r src/nuxt/shared environments/dev/
-          cp -r src/nuxt/public environments/dev/
-
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -48,7 +37,7 @@ jobs:
       - name: Build and push amd64
         uses: docker/build-push-action@v6
         with:
-          context: ./environments/dev
+          context: ./src/nuxt
           dockerfile: Dockerfile
           platforms: linux/amd64
           push: true
@@ -66,17 +55,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Copy app files to build context
-        run: |
-          mkdir -p environments/dev
-          cp -r src/nuxt/app environments/dev/
-          cp src/nuxt/nuxt.config.ts environments/dev/
-          cp src/nuxt/tsconfig.json environments/dev/
-          cp -r src/nuxt/server environments/dev/
-          # Nuxt 4 har en shared/-katalog som importeras av server/ och app/
-          cp -r src/nuxt/shared environments/dev/
-          cp -r src/nuxt/public environments/dev/
-
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -90,7 +68,7 @@ jobs:
       - name: Build and push arm64
         uses: docker/build-push-action@v6
         with:
-          context: ./environments/dev
+          context: ./src/nuxt
           dockerfile: Dockerfile
           platforms: linux/arm64
           push: true

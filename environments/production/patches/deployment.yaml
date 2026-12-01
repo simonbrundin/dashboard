@@ -24,3 +24,20 @@ spec:
                 name: dashboard-uptime-kuma
             - secretRef:
                 name: dashboard-auth
+            # GitHub-token behövs för att lista privata repos och PR:er
+            # i leveransvyn.
+            - secretRef:
+                name: dashboard-github
+          volumeMounts:
+            # talosctl läser configen härifrån - utan den ser /talos
+            # alla noder som offline.
+            - name: talosconfig
+              mountPath: /home/nuxt/.talos
+              readOnly: true
+      volumes:
+        - name: talosconfig
+          secret:
+            secretName: dashboard-talosconfig
+            items:
+              - key: config
+                path: config
