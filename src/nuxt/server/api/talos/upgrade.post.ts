@@ -1,142 +1,144 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import { resolve } from "node:path";
-import { homedir } from "node:os";
+import {
+	runTalosctl,
+	TALOS_ENDPOINTS,
+	TALOS_INSTALLER_IMAGE,
+} from "../../utils/talos";
+import { readTalosIdentity } from "../../utils/talosIdentity";
 
-const execFileAsync = promisify(execFile);
+/**
+ * Talos- och Kubernetes-uppgraderingar.
+ *
+ * Uppgradering och återställning är Admin-operationer i Talos - `os:operator`
+ * räcker inte. Kontrollen görs här så att API:et svarar med tydligt fel
+ * i stället för ett kryptiskt "not authorized" från Talos.
+ */
 
-const TALOS_ENDPOINTS = ["10.10.10.11", "10.10.10.12", "10.10.10.13"];
-const TALOSCONFIG_PATH = resolve(homedir(), ".talos/config");
+/** Versionsformatet som accepteras, t.ex. "v1.14.1" eller "1.35.0". */
+const VERSION_PATTERN = /^v?\d+\.\d+\.\d+$/;
 
-async function runTalosctl(
-  args: string[],
-  nodeIp?: string,
-): Promise<{ stdout: string; stderr: string }> {
-  try {
-    const { stdout, stderr } = await execFileAsync("talosctl", [
-      "--talosconfig",
-      TALOSCONFIG_PATH,
-      "-n",
-      nodeIp || TALOS_ENDPOINTS[0],
-      ...args,
-    ]);
-    return { stdout, stderr };
-  } catch (error: unknown) {
-    const execError = error as { stdout?: string; stderr?: string; message?: string };
-    return {
-      stdout: execError.stdout || "",
-      stderr: execError.stderr || execError.message || "",
-    };
-  }
+/** Krasstrycker om dashboardets Talos-identitet inte har Admin-rollen. */
+function requireAdmin(): void {
+	const identity = readTalosIdentity();
+
+	if (!identity) {
+		throw createError({
+			statusCode: 500,
+			message: "Kunde inte läsa Talos-identiteten ur talosconfig",
+		});
+	}
+
+	if (identity.role !== "os:admin") {
+		throw createError({
+			statusCode: 403,
+			message: `Uppgraderingar kräver rollen os:admin - dashboardet har ${identity.role}`,
+		});
+	}
+}
+
+/** Validerar en version och returnerar den med "v"-prefix. */
+function parseVersion(version: string | undefined): string {
+	const candidate = version?.trim() ?? "";
+
+	if (!VERSION_PATTERN.test(candidate)) {
+		throw createError({
+			statusCode: 400,
+			message: `Ogiltig version: ${candidate}`,
+		});
+	}
+
+	return candidate.startsWith("v") ? candidate : `v${candidate}`;
 }
 
 export default eventHandler(async (event) => {
-  const body = await readBody(event);
-  const { action, version, nodeId } = body;
+	const body = await readBody<{ action?: string; version?: string }>(event);
+	const { action, version } = body;
 
-  if (!action) {
-    throw createError({
-      statusCode: 400,
-      message: "action is required",
-    });
-  }
+	if (!action) {
+		throw createError({
+			statusCode: 400,
+			message: "action is required",
+		});
+	}
 
-  try {
-    switch (action) {
-      case 'upgrade-talos': {
-        // Upgrade Talos on the cluster
-        // This applies to all nodes in sequence for HA
-        const { stderr } = await runTalosctl([
-          "upgrade",
-          "--nodes", TALOS_ENDPOINTS.join(","),
-          "--to", version || "v1.14.1",
-          "--wait",
-        ]);
+	requireAdmin();
 
-        if (stderr && !stderr.includes('error')) {
-          return {
-            success: true,
-            message: `Talos upgrade to ${version || 'v1.14.1'} initiated`,
-            action: 'upgrade-talos',
-          };
-        }
+	switch (action) {
+		case "upgrade-talos": {
+			const target = parseVersion(version);
 
-        return {
-          success: true,
-          message: `Talos upgrade initiated (version ${version || 'v1.14.1'})`,
-          action: 'upgrade-talos',
-        };
-      }
+			// `--wait=false` - annars skulle HTTP-anropet blocka i upp till
+			// 30 minuter.
+			const result = await runTalosctl(
+				[
+					"upgrade",
+					"--image",
+					`${TALOS_INSTALLER_IMAGE}:${target}`,
+					"--wait=false",
+				],
+				TALOS_ENDPOINTS.join(","),
+			);
 
-      case 'upgrade-kubernetes': {
-        // Upgrade Kubernetes version
-        // This requires Talos machine config patches
-        const { stderr } = await runTalosctl([
-          "upgrade-k8s",
-          "--to", version || "v1.35.0",
-        ]);
+			if (!result.success) {
+				throw createError({
+					statusCode: 500,
+					message: `Talos-uppgradering till ${target} misslyckades: ${result.stderr.trim()}`,
+				});
+			}
 
-        return {
-          success: true,
-          message: `Kubernetes upgrade to ${version || 'v1.35.0'} initiated`,
-          action: 'upgrade-kubernetes',
-        };
-      }
+			return {
+				success: true,
+				message: `Talos-uppgradering till ${target} påbörjad`,
+				action,
+			};
+		}
 
-      case 'cancel-upgrade': {
-        // Cancel ongoing upgrade
-        const { stderr } = await runTalosctl([
-          "upgrade",
-          "--cancel",
-        ]);
+		case "upgrade-kubernetes": {
+			// `upgrade-k8s` vill ha versionen utan "v".
+			const target = parseVersion(version).replace(/^v/, "");
 
-        return {
-          success: true,
-          message: "Upgrade cancelled",
-          action: 'cancel-upgrade',
-        };
-      }
+			const result = await runTalosctl(
+				["upgrade-k8s", "--to", target],
+				TALOS_ENDPOINTS.join(","),
+			);
 
-      case 'revert-upgrade': {
-        // Revert to previous version
-        const { stderr } = await runTalosctl([
-          "upgrade",
-          "--revert",
-        ]);
+			if (!result.success) {
+				throw createError({
+					statusCode: 500,
+					message: `Kubernetes-uppgradering till ${target} misslyckades: ${result.stderr.trim()}`,
+				});
+			}
 
-        return {
-          success: true,
-          message: "Revert initiated",
-          action: 'revert-upgrade',
-        };
-      }
+			return {
+				success: true,
+				message: `Kubernetes-uppgradering till ${target} påbörjad`,
+				action,
+			};
+		}
 
-      case 'drain-node': {
-        // Drain a node before upgrade
-        const { stderr } = await runTalosctl([
-          "drain",
-          "--nodes", nodeId || TALOS_ENDPOINTS[0],
-          "--force",
-        ]);
+		case "revert-talos": {
+			const result = await runTalosctl(
+				["rollback"],
+				TALOS_ENDPOINTS.join(","),
+			);
 
-        return {
-          success: true,
-          message: `Node ${nodeId || 'all'} drained`,
-          action: 'drain-node',
-        };
-      }
+			if (!result.success) {
+				throw createError({
+					statusCode: 500,
+					message: `Återställning misslyckades: ${result.stderr.trim()}`,
+				});
+			}
 
-      default:
-        throw createError({
-          statusCode: 400,
-          message: `Unknown action: ${action}`,
-        });
-    }
-  } catch (error: unknown) {
-    console.error(`Failed to perform ${action}:`, error);
-    throw createError({
-      statusCode: 500,
-      message: `Failed to ${action}: ${(error as Error).message}`,
-    });
-  }
+			return {
+				success: true,
+				message: "Återställning till föregående version påbörjad",
+				action,
+			};
+		}
+
+		default:
+			throw createError({
+				statusCode: 400,
+				message: `Unknown action: ${action}`,
+			});
+	}
 });

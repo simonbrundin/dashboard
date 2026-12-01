@@ -63,14 +63,16 @@ function getStatusColor(status: string): 'success' | 'warning' | 'error' | 'neut
   }
 }
 
-function getNamespaceColor(namespace: string): string {
+function getNamespaceColor(
+  namespace: string,
+): 'primary' | 'info' | 'neutral' {
   switch (namespace) {
     case 'kube-system':
       return 'primary'
     case 'kube-public':
       return 'info'
     default:
-      return 'secondary'
+      return 'neutral'
   }
 }
 </script>
@@ -92,7 +94,7 @@ function getNamespaceColor(namespace: string): string {
             size="xs"
             square
             :loading="pending"
-            @click="refresh"
+            @click="refresh()"
           >
             <UIcon name="i-lucide-refresh-cw" class="size-4" />
           </UButton>

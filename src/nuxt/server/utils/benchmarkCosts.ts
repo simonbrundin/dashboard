@@ -656,7 +656,7 @@ export async function fetchCodingBenchmarkCosts(): Promise<CodingBenchmarkCosts>
 
   const deepSwe = await fetchDeepSweCosts().catch(error => {
     console.warn('Failed to fetch DeepSWE costs:', error)
-    return new Map<string, BenchmarkMeasurement>()
+    return new Map<string, DeepSweMeasurement>()
   })
 
   let referenceProfiles = terminalBench.profiles

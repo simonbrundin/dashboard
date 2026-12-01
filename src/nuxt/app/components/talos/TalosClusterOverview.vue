@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { TalosNode } from '#shared/types/talos'
+
 interface ClusterStats {
   totalNodes: number
   onlineNodes: number
@@ -9,7 +11,7 @@ interface ClusterStats {
   totalMemory: number
 }
 
-const { data, pending, refresh } = await useAsyncData<{ nodes: any[] }>(
+const { data, pending, refresh } = await useAsyncData<{ nodes: TalosNode[] }>(
   'talos-nodes-overview',
   () => $fetch('/api/talos/nodes'),
   {
@@ -19,10 +21,10 @@ const { data, pending, refresh } = await useAsyncData<{ nodes: any[] }>(
 
 const stats = computed<ClusterStats>(() => {
   const nodes = data.value?.nodes || []
-  const online = nodes.filter((n: any) => n.online)
-  const offline = nodes.filter((n: any) => !n.online)
-  const cpus = nodes.filter((n: any) => n.machineType === 'controlplane')
-  const workers = nodes.filter((n: any) => n.machineType === 'worker')
+  const online = nodes.filter(n => n.online)
+  const offline = nodes.filter(n => !n.online)
+  const cpus = nodes.filter(n => n.machineType === 'controlplane')
+  const workers = nodes.filter(n => n.machineType === 'worker')
 
   return {
     totalNodes: nodes.length,
@@ -30,8 +32,8 @@ const stats = computed<ClusterStats>(() => {
     offlineNodes: offline.length,
     controlPlanes: cpus.length,
     workers: workers.length,
-    totalCpu: online.reduce((sum: number, n: any) => sum + (n.resources?.cpuCores || 0), 0),
-    totalMemory: online.reduce((sum: number, n: any) => sum + (n.resources?.memoryTotal || 0), 0),
+    totalCpu: online.reduce((sum, n) => sum + (n.resources?.cpuCores || 0), 0),
+    totalMemory: online.reduce((sum, n) => sum + (n.resources?.memoryTotal || 0), 0),
   }
 })
 
@@ -54,7 +56,7 @@ const healthPercent = computed(() => {
           size="xs"
           square
           :loading="pending"
-          @click="refresh"
+          @click="refresh()"
         >
           <UIcon name="i-lucide-refresh-cw" class="size-4" />
         </UButton>
@@ -147,7 +149,7 @@ const healthPercent = computed(() => {
       </div>
 
       <!-- View cluster link -->
-      <UButton to="/talos/cluster" variant="secondary" block>
+      <UButton to="/talos/cluster" variant="outline" block>
         View Cluster
         <template #trailing>
           <UIcon name="i-lucide-arrow-right" class="size-4" />

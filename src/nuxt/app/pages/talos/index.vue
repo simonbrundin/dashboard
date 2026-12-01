@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { TalosNode, TalosClusterStatus } from '~/server/api/talos/nodes.get'
+import type { TalosNode, TalosClusterStatus } from '#shared/types/talos'
 
 interface TalosNodesResponse {
   nodes: TalosNode[]

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { TalosService } from '~/server/api/talos/nodes.get'
+import type { TalosService } from '#shared/types/talos'
 
 defineProps<{
   services: TalosService[]

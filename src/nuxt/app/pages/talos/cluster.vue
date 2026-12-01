@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { TalosNode, TalosClusterStatus } from '~/server/api/talos/nodes.get'
+import type { TalosNode, TalosClusterStatus } from '#shared/types/talos'
 
 interface TalosNodesResponse {
   nodes: TalosNode[]
@@ -198,7 +198,7 @@ onUnmounted(() => {
                     <span>{{ clusterStats.memoryUsage }}% ({{ clusterStats.usedMemory }} GB)</span>
                   </div>
                   <UProgress
-                    :modelValue="clusterStats.memoryUsage"
+                    :model-value="clusterStats.memoryUsage"
                     :max="100"
                     :color="clusterStats.memoryUsage > 80 ? 'error' : clusterStats.memoryUsage > 60 ? 'warning' : 'primary'"
                     size="sm"
@@ -223,10 +223,20 @@ onUnmounted(() => {
                 </div>
                 <div class="flex items-center justify-between">
                   <span class="text-muted">Offline</span>
-                  <UBadge v-if="offlineNodes.length > 0" color="error" variant="subtle" size="sm">
+                  <UBadge
+                    v-if="offlineNodes.length > 0"
+                    color="error"
+                    variant="subtle"
+                    size="sm"
+                  >
                     {{ offlineNodes.length }}
                   </UBadge>
-                  <UBadge v-else color="neutral" variant="subtle" size="sm">
+                  <UBadge
+                    v-else
+                    color="neutral"
+                    variant="subtle"
+                    size="sm"
+                  >
                     0
                   </UBadge>
                 </div>

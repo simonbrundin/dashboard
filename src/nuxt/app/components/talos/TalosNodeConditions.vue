@@ -18,7 +18,7 @@ const props = defineProps<{
   nodeName: string
 }>()
 
-const { data, pending, refresh } = await useAsyncData<NodeConditionsResponse>(
+const { data } = await useAsyncData<NodeConditionsResponse>(
   `talos-node-conditions-${props.nodeName}`,
   () => $fetch('/api/talos/node-conditions'),
   {

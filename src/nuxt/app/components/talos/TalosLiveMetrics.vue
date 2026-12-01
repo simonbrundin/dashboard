@@ -1,27 +1,5 @@
 <script setup lang="ts">
-interface MetricPoint {
-  timestamp: number
-  cpu: number
-  memory: number
-  memoryUsed: number
-  memoryTotal: number
-  diskRead: number
-  diskWrite: number
-  networkRx: number
-  networkTx: number
-}
-
-interface NodeMetrics {
-  nodeId: string
-  hostname: string
-  current: MetricPoint
-  history: MetricPoint[]
-}
-
-interface MetricsResponse {
-  timestamp: number
-  nodes: NodeMetrics[]
-}
+import type { MetricsResponse } from '#shared/types/talos'
 
 const props = defineProps<{
   nodeId: string
@@ -102,7 +80,6 @@ const areaPath = computed(() => {
 
   const width = 400
   const chartWidth = width - CHART_PADDING.left - CHART_PADDING.right
-  const chartHeight = CHART_HEIGHT - CHART_PADDING.top - CHART_PADDING.bottom
   const bottom = CHART_HEIGHT - CHART_PADDING.bottom
 
   let path = `M ${CHART_PADDING.left} ${bottom}`
@@ -118,10 +95,15 @@ const areaPath = computed(() => {
 const linePath = computed(() => {
   if (chartPoints.value.length === 0) return ''
 
-  let path = `M ${chartPoints.value[0].x} ${chartPoints.value[0].y}`
+  const first = chartPoints.value[0]
+  if (!first) return ''
+
+  let path = `M ${first.x} ${first.y}`
 
   for (let i = 1; i < chartPoints.value.length; i++) {
-    path += ` L ${chartPoints.value[i].x} ${chartPoints.value[i].y}`
+    const point = chartPoints.value[i]
+    if (!point) continue
+    path += ` L ${point.x} ${point.y}`
   }
 
   return path
@@ -250,7 +232,13 @@ onUnmounted(() => {
 
           <!-- Area fill -->
           <defs>
-            <linearGradient id="chartGradient" x1="0" y1="0" x2="0" y2="1">
+            <linearGradient
+              id="chartGradient"
+              x1="0"
+              y1="0"
+              x2="0"
+              y2="1"
+            >
               <stop offset="0%" :style="{ stopColor: metricColor }" stop-opacity="0.4" />
               <stop offset="100%" :style="{ stopColor: metricColor }" stop-opacity="0.05" />
             </linearGradient>

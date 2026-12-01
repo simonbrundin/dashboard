@@ -40,14 +40,19 @@ const talosUpgradeAction = computed(() => {
   if (!upgradeStatus.value?.talos) return 'Upgrade'
   const current = upgradeStatus.value.talos.current
   const latest = upgradeStatus.value.talos.latest
-  const [cMajor, cMinor] = current.split('.').map(Number)
-  const [lMajor, lMinor] = latest.split('.').map(Number)
+  const [cMajor = 0, cMinor = 0] = current.split('.').map(Number)
+  const [lMajor = 0, lMinor = 0] = latest.split('.').map(Number)
   if (lMajor > cMajor || lMinor > cMinor) return 'Upgrade'
   if (lMajor < cMajor || lMinor < cMinor) return 'Downgrade'
   return 'Unchanged'
 })
 
 async function performUpgrade(type: 'talos' | 'kubernetes', version: string) {
+  if (!version) {
+    upgradeMessage.value = 'Välj en version först.'
+    return
+  }
+
   isUpgrading.value = true
   upgradeMessage.value = ''
 
@@ -55,33 +60,18 @@ async function performUpgrade(type: 'talos' | 'kubernetes', version: string) {
     const action = type === 'talos' ? 'upgrade-talos' : 'upgrade-kubernetes'
     const response = await $fetch('/api/talos/upgrade', {
       method: 'POST',
-      body: {
-        action,
-        version: type === 'talos' ? selectedTalosVersion.value || 'v1.14.1' : selectedK8sVersion.value || 'v1.35.0'
-      }
+      body: { action, version }
     })
 
     upgradeMessage.value = response.message || `${type} upgrade initiated`
     await refreshUpgradeStatus()
-  } catch (error: any) {
-    upgradeMessage.value = `Error: ${error.data?.message || error.message}`
+  } catch (error: unknown) {
+    const err = error as { data?: { message?: string }; message?: string }
+    upgradeMessage.value = `Error: ${err.data?.message || err.message}`
   } finally {
     isUpgrading.value = false
     showConfirmTalos.value = false
     showConfirmK8s.value = false
-  }
-}
-
-async function cancelUpgrade() {
-  try {
-    const response = await $fetch('/api/talos/upgrade', {
-      method: 'POST',
-      body: { action: 'cancel-upgrade' }
-    })
-    upgradeMessage.value = response.message || 'Upgrade cancelled'
-    await refreshUpgradeStatus()
-  } catch (error: any) {
-    upgradeMessage.value = `Error: ${error.data?.message || error.message}`
   }
 }
 </script>
@@ -100,10 +90,10 @@ async function cancelUpgrade() {
             </span>
           </p>
         </div>
-        <UBadge v-if="talosUpgradeAvailable" color="green" variant="subtle">
+        <UBadge v-if="talosUpgradeAvailable" color="success" variant="subtle">
           Upgrade Available
         </UBadge>
-        <UBadge v-else color="gray" variant="subtle">
+        <UBadge v-else color="neutral" variant="subtle">
           Up to Date
         </UBadge>
       </div>
@@ -129,10 +119,10 @@ async function cancelUpgrade() {
           {{ talosUpgradeAction }}
         </UButton>
         <template v-else>
-          <UButton color="red" @click="performUpgrade('talos', selectedTalosVersion)">
+          <UButton color="error" @click="performUpgrade('talos', selectedTalosVersion)">
             Confirm
           </UButton>
-          <UButton color="gray" variant="outline" @click="showConfirmTalos = false">
+          <UButton color="neutral" variant="outline" @click="showConfirmTalos = false">
             Cancel
           </UButton>
         </template>
@@ -174,10 +164,10 @@ async function cancelUpgrade() {
           Upgrade
         </UButton>
         <template v-else>
-          <UButton color="red" @click="performUpgrade('kubernetes', selectedK8sVersion)">
+          <UButton color="error" @click="performUpgrade('kubernetes', selectedK8sVersion)">
             Confirm
           </UButton>
-          <UButton color="gray" variant="outline" @click="showConfirmK8s = false">
+          <UButton color="neutral" variant="outline" @click="showConfirmK8s = false">
             Cancel
           </UButton>
         </template>
@@ -186,19 +176,6 @@ async function cancelUpgrade() {
       <p class="mt-3 text-xs text-gray-500">
         ⚠️ Kubernetes upgrades require compatible Talos version. Control plane is upgraded first.
       </p>
-    </div>
-
-    <!-- Cancel Button -->
-    <div v-if="isUpgrading" class="rounded-lg border border-red-800 bg-red-900/20 p-4">
-      <div class="flex items-center justify-between">
-        <div>
-          <h3 class="font-semibold text-red-400">Upgrade in Progress</h3>
-          <p class="text-sm text-gray-400">You can cancel the ongoing upgrade if needed.</p>
-        </div>
-        <UButton color="red" variant="outline" @click="cancelUpgrade">
-          Cancel Upgrade
-        </UButton>
-      </div>
     </div>
   </div>
 </template>
