@@ -6,6 +6,7 @@ import type {
 	FluxSource,
 	FluxStatus,
 } from "~/types";
+import { kubectlJson } from "../utils/kubectl";
 
 export default eventHandler(async (): Promise<FluxStatus> => {
 	try {
@@ -310,22 +311,10 @@ function formatAge(timestamp?: string): string {
 async function runKubectl(
 	args: string[],
 ): Promise<{ items?: unknown[]; [key: string]: unknown }> {
-	const { stdout } = await runCommand("kubectl", args);
-	try {
-		return JSON.parse(stdout);
-	} catch {
-		return {};
-	}
-}
-
-async function runCommand(
-	cmd: string,
-	args: string[],
-): Promise<{ stdout: string; stderr: string }> {
-	return $fetch<{ stdout: string; stderr: string }>("/api/exec", {
-		method: "POST",
-		body: { cmd, args },
-	});
+	const result = await kubectlJson<{ items?: unknown[]; [key: string]: unknown }>(
+		args,
+	);
+	return result ?? {};
 }
 
 function getMockFluxStatus(): FluxStatus {
