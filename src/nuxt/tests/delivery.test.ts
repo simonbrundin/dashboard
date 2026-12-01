@@ -2,13 +2,15 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   extractCommitFromImage,
+  isSameRepo,
   isWorkloadHealthy,
   parseInventoryId,
   parsePreviewNamespace,
   parseRepoFromGitUrl,
   parseRevision,
   pickEnvironmentHostname,
-  resolveAppResources
+  resolveAppResources,
+  sortByLastCommit
 } from '../server/utils/delivery.ts'
 
 test('parseRevision plockar branch och sha ur en flux-revision', () => {
@@ -130,4 +132,23 @@ test('pickEnvironmentHostname hittar preview-routen via hostname', () => {
     'plan-pr-259.simonbrundin.com'
   )
   assert.equal(pickEnvironmentHostname([], 'plan-pr-259'), null)
+})
+
+test('isSameRepo matchar owner/repo mot repo-namn', () => {
+  assert.equal(isSameRepo('simonbrundin/plan', 'simonbrundin/plan'), true)
+  assert.equal(isSameRepo('plan', 'simonbrundin/plan'), true)
+  assert.equal(isSameRepo('simonbrundin/plan', 'plan'), true)
+  assert.equal(isSameRepo('simonbrundin/plan', 'simonbrundin/dashboard'), false)
+  assert.equal(isSameRepo('simonbrundin/plan', 'simonbrundin/plan-preview'), false)
+  assert.equal(isSameRepo(null, 'plan'), false)
+  assert.equal(isSameRepo('plan', undefined), false)
+})
+
+test('sortByLastCommit sorterar nyaste commit först', () => {
+  const sorted = sortByLastCommit([
+    { name: 'gammal', pushedAt: '2024-01-01T00:00:00Z' },
+    { name: 'ny', pushedAt: '2024-06-01T00:00:00Z' },
+    { name: 'ingen push', pushedAt: null }
+  ])
+  assert.deepEqual(sorted.map(repo => repo.name), ['ny', 'gammal', 'ingen push'])
 })

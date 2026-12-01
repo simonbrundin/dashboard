@@ -182,7 +182,12 @@ export interface DeliveryRepository {
 	language: string | null;
 	defaultBranch: string;
 	updatedAt: string;
-	openPullRequests: number;
+	// Senaste push - repos sorteras på detta.
+	pushedAt: string | null;
+	// Allt som hör till repot, samlat på samma rad i vyn.
+	openPullRequests: DeliveryPullRequest[];
+	environments: DeliveryEnvironment[];
+	applications: DeliveryApplication[];
 }
 
 export interface DeliveryApplication {
@@ -247,10 +252,8 @@ export interface DeliveryOverview {
 		environments: number;
 		openPullRequests: number;
 	};
+	// Sorterat på senaste commit.
 	repositories: DeliveryRepository[];
-	applications: DeliveryApplication[];
-	environments: DeliveryEnvironment[];
-	openPullRequests: DeliveryPullRequest[];
 	mergedPullRequests: DeliveryPullRequest[];
 	deployments: DeliveryDeployment[];
 }

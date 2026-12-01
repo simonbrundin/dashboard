@@ -66,6 +66,9 @@ flowchart LR
     api --> page["/delivery"]
 ```
 
+- Vyn är per repository: en rad per repo, sorterad på när repot senast
+  fick en commit. Varje rad visar öppna PR:er, preview-miljöer och
+  produktionsstatus.
 - Produktion: varje Flux-kustomization ger app, branch, commit och
   vilken URL som är publicerad.
 - Preview-miljöer: namespaces med etiketten `preview=true` (eller namn

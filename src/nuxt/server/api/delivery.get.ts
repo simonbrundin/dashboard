@@ -10,12 +10,14 @@ import type {
 } from "~/types";
 import {
 	extractCommitFromImage,
+	isSameRepo,
 	isWorkloadHealthy,
 	parsePreviewNamespace,
 	parseRepoFromGitUrl,
 	parseRevision,
 	pickEnvironmentHostname,
 	resolveAppResources,
+	sortByLastCommit,
 } from "../utils/delivery";
 import { githubJson } from "../utils/github";
 import { kubectlJson } from "../utils/kubectl";
@@ -90,6 +92,18 @@ interface PullRequestDetail {
 	user?: { login?: string };
 	draft?: boolean;
 	merge_commit_sha?: string | null;
+}
+
+interface RepositoryBase {
+	name: string;
+	fullName: string;
+	description: string | null;
+	url: string;
+	private: boolean;
+	language: string | null;
+	defaultBranch: string;
+	updatedAt: string;
+	pushedAt: string | null;
 }
 
 interface RepoPullRequest {
@@ -285,9 +299,7 @@ async function fetchEnvironments(
 		.sort((a, b) => a.namespace.localeCompare(b.namespace));
 }
 
-async function fetchRepositories(
-	openPullRequests: DeliveryPullRequest[],
-): Promise<DeliveryRepository[]> {
+async function fetchRepositories(): Promise<RepositoryBase[]> {
 	const config = useRuntimeConfig();
 	const token = config.githubToken;
 
@@ -301,6 +313,7 @@ async function fetchRepositories(
 			language: string | null;
 			default_branch: string;
 			updated_at: string;
+			pushed_at: string | null;
 		}>
 	>(
 		token
@@ -323,9 +336,7 @@ async function fetchRepositories(
 		language: repo.language,
 		defaultBranch: repo.default_branch,
 		updatedAt: repo.updated_at,
-		openPullRequests: openPullRequests.filter(
-			(pullRequest) => pullRequest.repo === repo.full_name,
-		).length,
+		pushedAt: repo.pushed_at ?? null,
 	}));
 }
 
@@ -371,11 +382,11 @@ export default defineCachedEventHandler(
 			fetchPullRequests("merged"),
 		]);
 
-		const [{ applications, deployments }, environments, repositories] =
+		const [{ applications, deployments }, environments, repositoryBases] =
 			await Promise.all([
 				fetchApplications(routes),
 				fetchEnvironments(routes),
-				fetchRepositories(openPullRequests),
+				fetchRepositories(),
 			]);
 
 		// Preview-miljöer kopplas till sina PR:er - det ger branch,
@@ -450,6 +461,23 @@ export default defineCachedEventHandler(
 			deployment.prUrl = match.url;
 		}
 
+		// Allt grupperas per repository - vyn visar en rad per repo
+		// med sina PR:er, preview-miljöer och produktionsstatus.
+		const repositories: DeliveryRepository[] = sortByLastCommit(
+			repositoryBases.map((repository) => ({
+				...repository,
+				openPullRequests: openPullRequests.filter((pullRequest) =>
+					isSameRepo(pullRequest.repo, repository.fullName),
+				),
+				environments: environments.filter((environment) =>
+					isSameRepo(environment.repo, repository.fullName),
+				),
+				applications: applications.filter((application) =>
+					isSameRepo(application.repo, repository.fullName),
+				),
+			})),
+		);
+
 		return {
 			summary: {
 				repositories: repositories.length,
@@ -459,9 +487,6 @@ export default defineCachedEventHandler(
 				openPullRequests: openPullRequests.length,
 			},
 			repositories,
-			applications,
-			environments,
-			openPullRequests,
 			mergedPullRequests,
 			deployments,
 		};
