@@ -176,6 +176,45 @@ export function resolveAppResources(
 }
 
 /**
+ * Samma repo? Källorna refererar repos på olika sätt - GitHub ger
+ * "owner/repo", Flux bara "repo" och preview-namnet ger "repo".
+ * Jämför därför på sista delen av namnet.
+ */
+export function isSameRepo(
+	a?: string | null,
+	b?: string | null,
+): boolean {
+	if (!a || !b) return false;
+
+	const normalize = (value: string) =>
+		value.trim().toLowerCase().replace(/\.git$/, "");
+	const left = normalize(a);
+	const right = normalize(b);
+	if (left === right) return true;
+
+	// Ena sidan kan sakna owner ("plan" från ett preview-namespace).
+	const shortName = (value: string) => value.split("/").pop() ?? "";
+	return (
+		(!left.includes("/") && shortName(left) === shortName(right))
+		|| (!right.includes("/") && shortName(right) === shortName(left))
+	);
+}
+
+/**
+ * Sorterar repos på senaste commit (pushedAt), nyast först.
+ * Repos utan push hamnar sist.
+ */
+export function sortByLastCommit<
+	T extends { pushedAt: string | null },
+>(items: T[]): T[] {
+	return [...items].sort((a, b) => {
+		const left = a.pushedAt ? Date.parse(a.pushedAt) : 0;
+		const right = b.pushedAt ? Date.parse(b.pushedAt) : 0;
+		return right - left;
+	});
+}
+
+/**
  * Preview-miljöns route ligger inte alltid i samma namespace - leta
  * på hostname som innehåller miljöns namn.
  */

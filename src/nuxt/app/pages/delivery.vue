@@ -105,175 +105,167 @@ function timeLabel(date?: string | null) {
         </div>
 
         <section>
-          <h2 class="text-lg font-medium mb-3">
-            Production
+          <h2 class="text-lg font-medium mb-1">
+            Repositories
           </h2>
-          <div class="space-y-2">
-            <div
-              v-for="app in data?.applications ?? []"
-              :key="app.name"
-              class="flex flex-wrap items-center justify-between gap-3 p-4 rounded-lg border border-default"
-            >
-              <div class="min-w-0">
-                <div class="flex items-center gap-2">
-                  <a
-                    v-if="app.url"
-                    :href="`https://${app.url}`"
-                    target="_blank"
-                    class="font-medium text-highlighted hover:underline truncate"
-                  >
-                    {{ app.name }}
-                  </a>
-                  <span v-else class="font-medium truncate">
-                    {{ app.name }}
-                  </span>
-                  <UBadge
-                    :label="app.status"
-                    size="xs"
-                    :color="statusColor(app.status)"
-                    variant="subtle"
-                  />
-                </div>
-                <p class="text-sm text-muted mt-1">
-                  <span v-if="app.repo">{{ app.repo }}</span>
-                  <span v-if="app.repo"> · </span>
-                  namespace {{ app.namespace }}
-                </p>
-              </div>
-              <div class="flex items-center gap-4 text-sm">
-                <div>
-                  <p class="text-muted text-xs uppercase">
-                    Branch
-                  </p>
-                  <p>{{ app.branch || '-' }}</p>
-                </div>
-                <div>
-                  <p class="text-muted text-xs uppercase">
-                    Version
-                  </p>
-                  <p class="font-mono">
-                    {{ shortSha(app.commit) }}
-                  </p>
-                </div>
-                <div>
-                  <p class="text-muted text-xs uppercase">
-                    Reconciled
-                  </p>
-                  <p>{{ timeLabel(app.lastReconciled) }}</p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section>
-          <h2 class="text-lg font-medium mb-3">
-            Preview environments
-          </h2>
-          <p
-            v-if="!data?.environments.length"
-            class="text-sm text-muted"
-          >
-            No active preview environments
+          <p class="text-sm text-muted mb-3">
+            One row per repository, sorted by the latest commit. Each row shows open pull requests,
+            preview environments and production status.
           </p>
-          <div v-else class="space-y-2">
-            <div
-              v-for="environment in data?.environments ?? []"
-              :key="environment.namespace"
-              class="flex flex-wrap items-center justify-between gap-3 p-4 rounded-lg border border-default"
-            >
-              <div class="min-w-0">
-                <div class="flex items-center gap-2">
-                  <span class="font-medium truncate">
-                    {{ environment.namespace }}
-                  </span>
-                  <UBadge
-                    :label="environment.healthy ? 'Running' : 'Degraded'"
-                    size="xs"
-                    :color="environment.healthy ? 'success' : 'warning'"
-                    variant="subtle"
-                  />
-                </div>
-                <p class="text-sm text-muted mt-1">
-                  <span v-if="environment.prNumber">PR #{{ environment.prNumber }}</span>
-                  <span v-if="environment.prNumber"> · </span>
-                  <span v-if="environment.branch">{{ environment.branch }}</span>
-                  <span v-if="environment.branch"> · </span>
-                  <span v-if="environment.owner">{{ environment.owner }}</span>
-                </p>
-              </div>
-              <div class="flex items-center gap-4 text-sm">
-                <div>
-                  <p class="text-muted text-xs uppercase">
-                    Commit
-                  </p>
-                  <p class="font-mono">
-                    {{ shortSha(environment.commit) }}
-                  </p>
-                </div>
-                <div>
-                  <p class="text-muted text-xs uppercase">
-                    Created
-                  </p>
-                  <p>{{ timeLabel(environment.createdAt) }}</p>
-                </div>
-                <UButton
-                  v-if="environment.url"
-                  :to="`https://${environment.url}`"
-                  target="_blank"
-                  icon="i-lucide-external-link"
-                  size="xs"
-                  color="neutral"
-                  variant="ghost"
-                />
-              </div>
-            </div>
-          </div>
-        </section>
 
-        <section>
-          <h2 class="text-lg font-medium mb-3">
-            Open pull requests
-          </h2>
           <div class="space-y-2">
             <div
-              v-for="pullRequest in (data?.openPullRequests ?? []).slice(0, 25)"
-              :key="`${pullRequest.repo}-${pullRequest.number}`"
-              class="flex flex-wrap items-center justify-between gap-3 p-4 rounded-lg border border-default"
+              v-for="repository in data?.repositories ?? []"
+              :key="repository.fullName"
+              class="p-4 rounded-lg border border-default"
             >
-              <div class="min-w-0">
-                <div class="flex items-center gap-2">
-                  <a
-                    :href="pullRequest.url"
-                    target="_blank"
-                    class="font-medium text-highlighted hover:underline truncate"
-                  >
-                    {{ pullRequest.title }}
-                  </a>
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2">
+                    <a
+                      :href="repository.url"
+                      target="_blank"
+                      class="font-medium text-highlighted hover:underline truncate"
+                    >
+                      {{ repository.name }}
+                    </a>
+                    <UBadge
+                      v-if="repository.private"
+                      label="Private"
+                      size="xs"
+                      color="neutral"
+                      variant="subtle"
+                    />
+                  </div>
+                  <p class="text-sm text-muted mt-1">
+                    {{ repository.language ?? '-' }} · {{ repository.defaultBranch }}
+                    · last commit {{ timeLabel(repository.pushedAt) }}
+                  </p>
+                </div>
+                <div class="flex items-center gap-2 text-sm">
                   <UBadge
-                    v-if="pullRequest.draft"
-                    label="Draft"
+                    v-if="repository.openPullRequests.length"
+                    :label="`${repository.openPullRequests.length} PR`"
+                    size="xs"
+                    color="info"
+                    variant="subtle"
+                  />
+                  <UBadge
+                    v-if="repository.environments.length"
+                    :label="`${repository.environments.length} preview`"
                     size="xs"
                     color="warning"
                     variant="subtle"
                   />
+                  <UBadge
+                    v-if="repository.applications.length"
+                    :label="`${repository.applications.length} prod`"
+                    size="xs"
+                    :color="repository.applications.every(app => app.ready) ? 'success' : 'error'"
+                    variant="subtle"
+                  />
                 </div>
-                <p class="text-sm text-muted mt-1">
-                  {{ pullRequest.repo }} #{{ pullRequest.number }}
-                  · {{ pullRequest.author }}
-                  <span v-if="pullRequest.branch"> · {{ pullRequest.branch }}</span>
-                </p>
               </div>
-              <p class="text-sm text-muted">
-                {{ timeLabel(pullRequest.updatedAt) }}
-              </p>
+
+              <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 mt-4">
+                <div>
+                  <p class="text-xs uppercase text-muted mb-1">
+                    Open pull requests
+                  </p>
+                  <p v-if="!repository.openPullRequests.length" class="text-sm text-muted">
+                    -
+                  </p>
+                  <ul v-else class="space-y-1">
+                    <li
+                      v-for="pullRequest in repository.openPullRequests"
+                      :key="pullRequest.number"
+                      class="text-sm"
+                    >
+                      <a
+                        :href="pullRequest.url"
+                        target="_blank"
+                        class="text-highlighted hover:underline"
+                      >
+                        #{{ pullRequest.number }} {{ pullRequest.title }}
+                      </a>
+                      <span class="text-muted"> · {{ pullRequest.author }}</span>
+                      <UBadge
+                        v-if="pullRequest.draft"
+                        label="Draft"
+                        size="xs"
+                        color="warning"
+                        variant="subtle"
+                      />
+                    </li>
+                  </ul>
+                </div>
+
+                <div>
+                  <p class="text-xs uppercase text-muted mb-1">
+                    Preview environments
+                  </p>
+                  <p v-if="!repository.environments.length" class="text-sm text-muted">
+                    -
+                  </p>
+                  <ul v-else class="space-y-1">
+                    <li
+                      v-for="environment in repository.environments"
+                      :key="environment.namespace"
+                      class="text-sm flex items-center gap-2"
+                    >
+                      <span class="truncate">{{ environment.namespace }}</span>
+                      <UBadge
+                        :label="environment.healthy ? 'Running' : 'Degraded'"
+                        size="xs"
+                        :color="environment.healthy ? 'success' : 'warning'"
+                        variant="subtle"
+                      />
+                      <a
+                        v-if="environment.url"
+                        :href="`https://${environment.url}`"
+                        target="_blank"
+                        class="text-muted hover:underline"
+                      >
+                        <UIcon name="i-lucide-external-link" class="size-3.5" />
+                      </a>
+                    </li>
+                  </ul>
+                </div>
+
+                <div>
+                  <p class="text-xs uppercase text-muted mb-1">
+                    Production
+                  </p>
+                  <p v-if="!repository.applications.length" class="text-sm text-muted">
+                    -
+                  </p>
+                  <ul v-else class="space-y-1">
+                    <li
+                      v-for="application in repository.applications"
+                      :key="application.name"
+                      class="text-sm flex items-center gap-2"
+                    >
+                      <a
+                        v-if="application.url"
+                        :href="`https://${application.url}`"
+                        target="_blank"
+                        class="text-highlighted hover:underline truncate"
+                      >
+                        {{ application.name }}
+                      </a>
+                      <span v-else class="truncate">{{ application.name }}</span>
+                      <UBadge
+                        :label="application.status"
+                        size="xs"
+                        :color="statusColor(application.status)"
+                        variant="subtle"
+                      />
+                      <span class="text-muted font-mono">{{ shortSha(application.commit) }}</span>
+                    </li>
+                  </ul>
+                </div>
+              </div>
             </div>
-            <p
-              v-if="(data?.openPullRequests.length ?? 0) > 25"
-              class="text-sm text-muted"
-            >
-              Visar de 25 senast uppdaterade av {{ data?.openPullRequests.length }} öppna PR:er.
-            </p>
           </div>
         </section>
 
@@ -353,39 +345,6 @@ function timeLabel(date?: string | null) {
               <p class="text-sm text-muted">
                 {{ timeLabel(deployment.reconciledAt) }}
               </p>
-            </div>
-          </div>
-        </section>
-
-        <section>
-          <h2 class="text-lg font-medium mb-3">
-            Repositories
-          </h2>
-          <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
-            <div
-              v-for="repository in data?.repositories ?? []"
-              :key="repository.fullName"
-              class="flex items-center justify-between gap-3 p-4 rounded-lg border border-default"
-            >
-              <div class="min-w-0">
-                <a
-                  :href="repository.url"
-                  target="_blank"
-                  class="font-medium text-highlighted hover:underline truncate"
-                >
-                  {{ repository.name }}
-                </a>
-                <p class="text-sm text-muted mt-1">
-                  {{ repository.language ?? '-' }} · {{ repository.defaultBranch }}
-                </p>
-              </div>
-              <UBadge
-                v-if="repository.openPullRequests"
-                :label="`${repository.openPullRequests} PR`"
-                size="xs"
-                color="info"
-                variant="subtle"
-              />
             </div>
           </div>
         </section>
