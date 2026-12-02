@@ -77,39 +77,7 @@ export interface GitHubRepo {
 	open_issues_count: number;
 }
 
-// Uptime Kuma types
-export type UptimeKumaStatus = 0 | 1 | 2 | 3;
-
-export interface UptimeKumaMonitor {
-	id: number;
-	name: string;
-	url: string;
-	hostname?: string;
-	port?: number;
-	status: UptimeKumaStatus;
-	statusName: "Down" | "Up" | "Pending" | "Maintenance";
-	uptime?: number;
-	responseTime?: number;
-	ssl?: {
-		daysRemaining: number;
-		issuer: string;
-	};
-	tags?: Array<{
-		id: number;
-		name: string;
-		color: string;
-	}>;
-	order?: number;
-	maintenance?: boolean;
-}
-
-export interface UptimeKumaSummary {
-	total: number;
-	up: number;
-	down: number;
-	maintenance: number;
-	pending: number;
-}
+// Uptime Kuma-typerna ligger i shared/types/uptimeKuma.ts - de delas med API-routen.
 
 // Flux types
 export type FluxResourceStatus =

@@ -1,145 +1,64 @@
-import type { UptimeKumaSummary } from "~/types";
+import type { UptimeKumaResponse } from "#shared/types/uptimeKuma";
+import {
+	parsePrometheusMetrics,
+	sortMonitorsBySeverity,
+} from "#shared/utils/uptimeKuma";
 
-interface ParsedMetrics {
-	monitors: Array<{
-		id: string;
-		name: string;
-		url: string;
-		status: number;
-		responseTime?: number;
-		uptime1d?: number;
-		certDaysRemaining?: number;
-	}>;
-	summary: UptimeKumaSummary;
-}
+/**
+ * Uptime Kuma svarar normalt på under en sekund. Utan timeout hänger
+ * dashboardens SSR i samma takt som Uptime Kuma gör det.
+ */
+const METRICS_TIMEOUT_MS = 5000;
 
-export default eventHandler(async () => {
+export default eventHandler(async (): Promise<UptimeKumaResponse> => {
 	const config = useRuntimeConfig();
-	const uptimeKumaUrl = config.uptimeKumaUrl;
-	const uptimeKumaApiKey = config.uptimeKumaApiKey;
+	const baseUrl = (config.uptimeKumaUrl || "").replace(/\/+$/, "");
+	const apiKey = config.uptimeKumaApiKey;
+	const checkedAt = new Date().toISOString();
 
-	// Return mock data if not configured
-	if (!uptimeKumaUrl || !uptimeKumaApiKey) {
-		return getMockData();
+	// Utan konfiguration finns inget att mäta. Att svara med påhittade
+	// monitorer gjorde tidigare widgeten grön utan att något kontrollerats.
+	if (!baseUrl || !apiKey) {
+		return {
+			ok: false,
+			checkedAt,
+			error:
+				"Uptime Kuma är inte konfigurerat: NUXT_UPTIME_KUMA_URL och NUXT_UPTIME_KUMA_API_KEY saknas.",
+		};
 	}
 
 	try {
-		// Fetch Prometheus metrics from Uptime Kuma
-		const credentials = btoa(`x:${uptimeKumaApiKey}`);
-
-		const response = await $fetch<string>(`${uptimeKumaUrl}/metrics`, {
+		const metrics = await $fetch<string>(`${baseUrl}/metrics`, {
 			headers: {
-				Authorization: `Basic ${credentials}`,
+				// Uptime Kuma ignorerar användarnamnet när en API-nyckel används.
+				Authorization: `Basic ${Buffer.from(`x:${apiKey}`).toString("base64")}`,
 			},
+			responseType: "text",
+			timeout: METRICS_TIMEOUT_MS,
 		});
 
-		return parsePrometheusMetrics(response);
+		const { monitors, summary } = parsePrometheusMetrics(metrics);
+
+		return {
+			ok: true,
+			checkedAt,
+			monitors: sortMonitorsBySeverity(monitors),
+			summary,
+		};
 	} catch (error) {
-		console.error("Failed to fetch Uptime Kuma metrics:", error);
-		return getMockData();
+		console.error("Kunde inte hämta Uptime Kuma-metrics:", error);
+
+		return {
+			ok: false,
+			checkedAt,
+			error: describeError(error, baseUrl),
+		};
 	}
 });
 
-function parsePrometheusMetrics(metricsText: string): ParsedMetrics {
-	const monitors = new Map<
-		string,
-		{
-			id: string;
-			name: string;
-			url: string;
-			status?: number;
-			responseTime?: number;
-			uptime1d?: number;
-			certDaysRemaining?: number;
-		}
-	>();
+function describeError(error: unknown, baseUrl: string): string {
+	const candidate = error as { statusMessage?: string; message?: string };
+	const reason = candidate?.statusMessage || candidate?.message || "okänt fel";
 
-	const lines = metricsText.split("\n");
-
-	for (const line of lines) {
-		if (!line || line.startsWith("#")) continue;
-
-		// Parse: metric_name{labels} value
-		const match = line.match(/^(\w+)\{(.+?)\}\s+([\d.e+-]+)$/);
-		if (!match) continue;
-
-		const metricName = match[1] ?? "";
-		const labelsStr = match[2] ?? "";
-		const value = match[3] ?? "";
-
-		const labels = parseLabels(labelsStr);
-		const monitorId = labels.monitor_id;
-
-		if (!monitorId) continue;
-
-		// Initialize monitor if not exists
-		if (!monitors.has(monitorId)) {
-			monitors.set(monitorId, {
-				id: monitorId,
-				name: labels.monitor_name || "Unknown",
-				url: labels.monitor_url || "",
-			});
-		}
-
-		const monitor = monitors.get(monitorId);
-		if (!monitor) continue;
-
-		// Parse specific metrics
-		if (metricName === "monitor_status") {
-			monitor.status = parseInt(value, 10);
-		} else if (metricName === "monitor_response_time") {
-			monitor.responseTime = parseFloat(value);
-		} else if (
-			metricName === "monitor_uptime_ratio" &&
-			labels.window === "1d"
-		) {
-			monitor.uptime1d = parseFloat(value) * 100;
-		} else if (metricName === "monitor_cert_days_remaining") {
-			monitor.certDaysRemaining = parseFloat(value);
-		}
-	}
-
-	// Calculate summary
-	const monitorsList = Array.from(monitors.values()).map((m) => ({
-		...m,
-		status: m.status ?? 0,
-	}));
-
-	const summary: UptimeKumaSummary = {
-		total: monitorsList.length,
-		up: monitorsList.filter((m) => m.status === 1).length,
-		down: monitorsList.filter((m) => m.status === 0).length,
-		maintenance: monitorsList.filter((m) => m.status === 3).length,
-		pending: monitorsList.filter((m) => m.status === 2).length,
-	};
-
-	return { monitors: monitorsList, summary };
-}
-
-function parseLabels(labelsStr: string): Record<string, string> {
-	const result: Record<string, string> = {};
-	const matches = labelsStr.matchAll(/(\w+)="([^"]*)"/g);
-	for (const match of matches) {
-		const key = match[1];
-		if (key) {
-			result[key] = match[2] ?? "";
-		}
-	}
-	return result;
-}
-
-function getMockData() {
-	return {
-		monitors: [
-			{
-				id: "1",
-				name: "Example",
-				url: "https://example.com",
-				status: 1,
-				responseTime: 100,
-				uptime1d: 99.9,
-			},
-		],
-		summary: { total: 1, up: 1, down: 0, maintenance: 0, pending: 0 },
-	};
+	return `Kunde inte läsa ${baseUrl}/metrics: ${reason}`;
 }
