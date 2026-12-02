@@ -1,0 +1,168 @@
+/**
+ * Läser Uptime Kumas Prometheus-endpoint (`/metrics`).
+ *
+ * Endpointen är text, en gauge per rad:
+ *
+ *   monitor_status{monitor_id="3",monitor_name="api",...} 1
+ *   monitor_response_time{...} 42
+ *   monitor_uptime_ratio{...,window="1d"} 0.9999
+ *   monitor_cert_days_remaining{...} 47
+ *
+ * `monitor_uptime_ratio` publiceras per fönster (1d, 30d, 365d) och är en
+ * kvot 0-1, medan `monitor_response_time` är millisekunder. Bara 1d-fönstret
+ * läses - det är den siffra widgeten visar.
+ */
+import type {
+	UptimeKumaMonitor,
+	UptimeKumaStatus,
+	UptimeKumaSummary,
+} from "#shared/types/uptimeKuma";
+
+/** Ordningen problemen visas i: nere först, uppe sist. */
+const SEVERITY = {
+	0: 0,
+	2: 1,
+	3: 2,
+	1: 3,
+} satisfies Record<UptimeKumaStatus, number>;
+
+const STATUS_LABELS = {
+	0: "Nere",
+	1: "Uppe",
+	2: "Väntar",
+	3: "Underhåll",
+} satisfies Record<UptimeKumaStatus, string>;
+
+/**
+ * Statusen att använda när en monitor finns i metrics men saknar
+ * `monitor_status`. Att gissa "nere" vore en falsk larm; "väntar" säger att
+ * dashboarden inte vet.
+ */
+const UNKNOWN_STATUS: UptimeKumaStatus = 2;
+
+export function statusLabel(status: UptimeKumaStatus): string {
+	return STATUS_LABELS[status];
+}
+
+/** Problem först, så att en trasig monitor aldrig hamnar under en frisk. */
+export function sortMonitorsBySeverity(
+	monitors: readonly UptimeKumaMonitor[],
+): UptimeKumaMonitor[] {
+	return [...monitors].sort(
+		(a, b) => SEVERITY[a.status] - SEVERITY[b.status] || a.name.localeCompare(b.name),
+	);
+}
+
+export function summarizeMonitors(
+	monitors: readonly UptimeKumaMonitor[],
+): UptimeKumaSummary {
+	const count = (status: UptimeKumaStatus) =>
+		monitors.filter((monitor) => monitor.status === status).length;
+
+	return {
+		total: monitors.length,
+		up: count(1),
+		down: count(0),
+		pending: count(2),
+		maintenance: count(3),
+	};
+}
+
+export interface UptimeKumaMetrics {
+	monitors: UptimeKumaMonitor[];
+	summary: UptimeKumaSummary;
+}
+
+export function parsePrometheusMetrics(metricsText: string): UptimeKumaMetrics {
+	const monitors = new Map<string, UptimeKumaMonitor>();
+
+	for (const line of metricsText.split("\n")) {
+		if (!line || line.startsWith("#")) continue;
+
+		const match = line.match(/^(\w+)\{(.+?)\}\s+([\d.e+-]+)$/);
+		if (!match) continue;
+
+		const [, metricName = "", labelsText = "", rawValue = ""] = match;
+		const labels = parseLabels(labelsText);
+		const monitorId = labels.monitor_id;
+
+		if (!monitorId) continue;
+
+		const monitor = monitors.get(monitorId) ?? {
+			id: monitorId,
+			name: labels.monitor_name || monitorId,
+			url: labels.monitor_url || "",
+			status: UNKNOWN_STATUS,
+			responseTime: null,
+			uptime1d: null,
+			certDaysRemaining: null,
+		};
+		monitors.set(monitorId, monitor);
+
+		const value = Number.parseFloat(rawValue);
+		if (!Number.isFinite(value)) continue;
+
+		switch (metricName) {
+			case "monitor_status":
+				monitor.status = toStatus(value);
+				break;
+			case "monitor_response_time":
+				monitor.responseTime = value;
+				break;
+			case "monitor_uptime_ratio":
+				// Flera fönster publiceras under samma metriknamn - bara 1d läses.
+				if (labels.window === "1d") monitor.uptime1d = value * 100;
+				break;
+			case "monitor_cert_days_remaining":
+				monitor.certDaysRemaining = value;
+				break;
+			default:
+				// Övriga gauges (t.ex. monitor_cert_is_valid) visas inte i widgeten.
+				break;
+		}
+	}
+
+	const list = [...monitors.values()];
+
+	return { monitors: list, summary: summarizeMonitors(list) };
+}
+
+function toStatus(value: number): UptimeKumaStatus {
+	const status = Math.trunc(value);
+	if (status === 0 || status === 1 || status === 2 || status === 3) return status;
+	return UNKNOWN_STATUS;
+}
+
+function parseLabels(labelsText: string): Record<string, string> {
+	const labels: Record<string, string> = {};
+
+	for (const match of labelsText.matchAll(/(\w+)="([^"]*)"/g)) {
+		const key = match[1];
+		if (key) labels[key] = match[2] ?? "";
+	}
+
+	return labels;
+}
+
+/** Svarstid i millisekunder, "kortare än 1 ms" avrundas uppåt. */
+export function formatResponseTime(milliseconds: number | null): string {
+	if (milliseconds === null) return "–";
+	if (milliseconds < 1) return "< 1 ms";
+
+	return `${Math.round(milliseconds).toLocaleString("sv-SE")} ms`;
+}
+
+/** Upptid i procent, med svenskt decimalkomma och högst två decimaler. */
+export function formatUptime(percentage: number | null): string {
+	if (percentage === null) return "–";
+
+	const decimals = Number.isInteger(percentage) ? 0 : 2;
+	return `${percentage.toLocaleString("sv-SE", { maximumFractionDigits: decimals })} %`;
+}
+
+/** Dagar kvar till ett certifikat går ut. */
+export function formatCertDays(days: number | null): string {
+	if (days === null) return "–";
+
+	return `${Math.round(days).toLocaleString("sv-SE")} d`;
+}
