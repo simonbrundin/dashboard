@@ -21,6 +21,13 @@ rules:
   - apiGroups: [""]
     resources: ["namespaces"]
     verbs: ["get", "list"]
+  # Nodstatus för uppgraderingsvyn: vilka noder som är Ready/cordonade och
+  # vilken kubelet-version de kör. Läses av /api/talos/upgrade-overview och av
+  # uppgraderingens förkontroll - utan den kan ingen nod verifieras efter
+  # omstart och uppgraderingen vägrar starta.
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
   - apiGroups: ["apps"]
     resources: ["deployments"]
     verbs: ["get", "list"]
