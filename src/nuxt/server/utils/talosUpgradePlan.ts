@@ -137,6 +137,24 @@ export function parseRunningSchematics(yaml: string): Map<string, string> {
 	return schematics;
 }
 
+/**
+ * Kortar ner ett långt felmeddelande så att det går att läsa i vyn.
+ *
+ * Både början och slutet behålls: talosctl skriver orsaken först och den
+ * avgörande raden ("context deadline exceeded", "manifest unknown") sist.
+ */
+export function shortenDetail(text: string, max = 400): string {
+	const normalized = text.replace(/\s+/g, " ").trim();
+	if (normalized.length <= max) {
+		return normalized;
+	}
+
+	const head = Math.ceil((max - 3) / 2);
+	const tail = Math.floor((max - 3) / 2);
+
+	return `${normalized.slice(0, head)} … ${normalized.slice(-tail)}`;
+}
+
 /** "Talos (v1.14.1)" -> "1.14.1". */
 export function parseTalosVersion(operatingSystem: string): string {
 	const match = /(\d+\.\d+\.\d+)/.exec(operatingSystem);

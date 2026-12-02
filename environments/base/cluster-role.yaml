@@ -27,7 +27,10 @@ rules:
   # omstart och uppgraderingen vägrar starta.
   - apiGroups: [""]
     resources: ["nodes"]
-    verbs: ["get", "list"]
+    # patch används bara för att släppa en cordon som Talos lämnat kvar
+    # efter en misslyckad drain - en kvarglömd cordon gör noden
+    # oschemaläggbar och var en del av incidenten 2026-12-02.
+    verbs: ["get", "list", "patch"]
   - apiGroups: ["apps"]
     resources: ["deployments"]
     verbs: ["get", "list"]

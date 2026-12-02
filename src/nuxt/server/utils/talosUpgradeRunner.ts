@@ -16,7 +16,7 @@ import {
 } from "./talos";
 import { getTalosMembers } from "./talosMembers";
 import { parseEtcdStatusRows } from "./talosEtcd";
-import { kubectlJson } from "./kubectl";
+import { kubectlJson, kubectlText } from "./kubectl";
 import { getTalosVersions } from "./versionFeed";
 import {
 	type KubernetesNodeListJson,
@@ -29,6 +29,7 @@ import {
 	parseRunningSchematics,
 	parseTalosVersion,
 	reconcileRun,
+	shortenDetail,
 } from "./talosUpgradePlan";
 import { isActionableStep, nextStepIndex } from "#shared/utils/talosUpgradeRun";
 import * as store from "./talosUpgradeStore";
@@ -498,7 +499,16 @@ interface UpgradeClient {
  * en uppgradering som höll på att lyckas ser ut som ett fel.
  */
 function startUpgradeClient(ip: string, image: string): UpgradeClient {
-	const child = spawnTalosctl(["upgrade", "--image", image, "--wait=false"], ip);
+	// `--drain=false`: Talos drainar annars noden före omstarten (cordon +
+	// evict, 5 min timeout). I det här klustret blockerar Longhorns
+	// instance-manager evictionen, så drainen går i timeout - och då avbryts
+	// uppgraderingen och noden lämnas cordonad med tomma poddar (worker-1
+	// 2026-12-02). Pods startar om efter omstarten ändå; Longhorn återhämtar
+	// replikerna själv.
+	const child = spawnTalosctl(
+		["upgrade", "--image", image, "--wait=false", "--drain=false"],
+		ip,
+	);
 	const tail: string[] = [];
 	let buffer = "";
 
@@ -549,6 +559,34 @@ function startUpgradeClient(ip: string, image: string): UpgradeClient {
 	return client;
 }
 
+/**
+ * Släpper en cordon som blivit kvar efter uppgraderingsförsöket.
+ *
+ * Talos cordonar noden när den drainar, och lämnar den cordonad om drainen
+ * fallerar. En kvarglömd cordon gör noden oschemaläggbar - exakt det som
+ * lamslog klustret 2026-12-02 när controlplane-2/-3 stod kvar som
+ * SchedulingDisabled.
+ */
+async function releaseCordon(run: TalosUpgradeRun, step: TalosUpgradeStep): Promise<void> {
+	const payload = await kubectlJson<KubernetesNodeListJson>(["get", "nodes", "-o", "json"]);
+	const cordoned = payload ? parseKubernetesNodes(payload).get(step.nodeId)?.cordoned : undefined;
+
+	if (!cordoned) {
+		return;
+	}
+
+	const result = await kubectlText(["uncordon", step.nodeId]);
+	logEntry(
+		run,
+		result.success ? "warn" : "error",
+		result.success
+			? `${step.nodeId} lämnades cordonad av en tidigare drain - uncordonerad`
+			: `Kunde inte uncordona ${step.nodeId}: ${shortenDetail(result.stderr.trim())}`,
+		step.nodeId,
+	);
+	await persist(run);
+}
+
 /** Feltext när en nod inte kom upp på målversionen. */
 function describeUpgradeFailure(
 	client: UpgradeClient,
@@ -562,7 +600,7 @@ function describeUpgradeFailure(
 
 	let clientDetail = "";
 	if (client.exitCode !== null && client.exitCode !== 0) {
-		const output = client.tail.join(" | ");
+		const output = shortenDetail(client.tail.join(" | "));
 		clientDetail = `talosctl: ${output || `avslutades med kod ${client.exitCode}`}`;
 	} else if (!client.exited) {
 		clientDetail = "uppgraderingsklienten körde fortfarande när tiden tog slut";
@@ -688,6 +726,7 @@ async function upgradeStep(run: TalosUpgradeRun, index: number): Promise<void> {
 		}
 	} finally {
 		client.stop();
+		await releaseCordon(run, step);
 	}
 
 	// 5. Verifiera i Kubernetes - Talos-versionen säger inget om kubelet.
