@@ -10,6 +10,7 @@ import {
   parseInstallImages,
   parseKubernetesNodes,
   parseRunningSchematics,
+  parseRwxConsumers,
   parseTalosVersion,
   reconcileRun,
   shortenDetail
@@ -379,3 +380,77 @@ function createRun(steps: TalosUpgradeStep[]): TalosUpgradeRun {
     cancelRequested: false
   }
 }
+
+test('parseRwxConsumers plockar bara poddar med RWX-volymer', () => {
+  const pods = {
+    items: [
+      {
+        metadata: { name: 'bazarr-abc', namespace: 'arr-stack' },
+        spec: {
+          volumes: [
+            { persistentVolumeClaim: { claimName: 'arr-stack-media' } },
+            { persistentVolumeClaim: { claimName: 'bazarr-config' } }
+          ]
+        }
+      },
+      {
+        metadata: { name: 'prowlarr-abc', namespace: 'arr-stack' },
+        spec: { volumes: [{ persistentVolumeClaim: { claimName: 'prowlarr-config' } }] }
+      },
+      {
+        metadata: { name: 'no-volume', namespace: 'arr-stack' },
+        spec: { volumes: [{ emptyDir: {} }] }
+      }
+    ]
+  }
+  const pvcs = {
+    items: [
+      { metadata: { name: 'arr-stack-media', namespace: 'arr-stack' }, spec: { accessModes: ['ReadWriteMany'] } },
+      { metadata: { name: 'bazarr-config', namespace: 'arr-stack' }, spec: { accessModes: ['ReadWriteOnce'] } },
+      { metadata: { name: 'prowlarr-config', namespace: 'arr-stack' }, spec: { accessModes: ['ReadWriteOnce'] } }
+    ]
+  }
+
+  assert.deepEqual(parseRwxConsumers(pods, pvcs), [
+    { namespace: 'arr-stack', name: 'bazarr-abc', claim: 'arr-stack-media' }
+  ])
+})
+
+test('parseRwxConsumers tar en pod en gang aven om den har flera RWX-volymer', () => {
+  const pods = {
+    items: [
+      {
+        metadata: { name: 'calibre-abc', namespace: 'calibre' },
+        spec: {
+          volumes: [
+            { persistentVolumeClaim: { claimName: 'shelfmark-books' } },
+            { persistentVolumeClaim: { claimName: 'cwa-library' } }
+          ]
+        }
+      }
+    ]
+  }
+  const pvcs = {
+    items: [
+      { metadata: { name: 'shelfmark-books', namespace: 'calibre' }, spec: { accessModes: ['ReadWriteMany'] } },
+      { metadata: { name: 'cwa-library', namespace: 'calibre' }, spec: { accessModes: ['ReadWriteMany'] } }
+    ]
+  }
+
+  assert.equal(parseRwxConsumers(pods, pvcs).length, 1)
+})
+
+test('parseRwxConsumers tål tomma och saknade listor', () => {
+  assert.deepEqual(parseRwxConsumers(null, null), [])
+  assert.deepEqual(parseRwxConsumers({ items: [] }, { items: [] }), [])
+
+  // PVC i en annan namespace far inte matcha en pod med samma claim-namn.
+  const pods = {
+    items: [{ metadata: { name: 'p', namespace: 'a' }, spec: { volumes: [{ persistentVolumeClaim: { claimName: 'data' } }] } }]
+  }
+  const pvcs = {
+    items: [{ metadata: { name: 'data', namespace: 'b' }, spec: { accessModes: ['ReadWriteMany'] } }]
+  }
+
+  assert.deepEqual(parseRwxConsumers(pods, pvcs), [])
+})

@@ -20,6 +20,9 @@ import { kubectlJson, kubectlText } from "./kubectl";
 import { getTalosVersions } from "./versionFeed";
 import {
 	type KubernetesNodeListJson,
+	type KubernetesPodListJson,
+	type KubernetesPvcListJson,
+	type RwxConsumer,
 	appendLog,
 	buildUpgradePlan,
 	installerImageForVersion,
@@ -27,6 +30,7 @@ import {
 	parseInstallImages,
 	parseKubernetesNodes,
 	parseRunningSchematics,
+	parseRwxConsumers,
 	parseTalosVersion,
 	reconcileRun,
 	shortenDetail,
@@ -587,6 +591,155 @@ async function releaseCordon(run: TalosUpgradeRun, step: TalosUpgradeStep): Prom
 	await persist(run);
 }
 
+/** Hur länge vi väntar på att RWX-konsumenterna ska flytta sig. */
+const RWX_MOVE_TIMEOUT_MS = 180_000;
+
+/** Poddar på en nod som monterar RWX-volymer, eller null om kubectl inte svarar. */
+async function rwxConsumersOn(nodeId: string): Promise<RwxConsumer[] | null> {
+	// nodeId kommer ur den hårdkodade nodtabellen, aldrig från requesten.
+	const pods = await kubectlJson<KubernetesPodListJson>([
+		"get",
+		"pods",
+		"-A",
+		"--field-selector",
+		`spec.nodeName=${nodeId}`,
+		"-o",
+		"json",
+	]);
+	if (!pods) {
+		return null;
+	}
+
+	const pvcs = await kubectlJson<KubernetesPvcListJson>(["get", "pvc", "-A", "-o", "json"]);
+	if (!pvcs) {
+		return null;
+	}
+
+	return parseRwxConsumers(pods, pvcs);
+}
+
+/**
+ * Flyttar poddar med RWX-volymer av noden innan den startas om.
+ *
+ * En RWX-volym är en NFS-mount från noden till Longhorns share-manager via en
+ * ClusterIP. När Talos stänger av noden dör kube-proxy före avmonteringen,
+ * DNAT-reglerna för ClusterIP:t försvinner och NFS-klienten får inga svar.
+ * unmountPodMounts blir då stående tills NFS-timeouten ger upp - 12 minuter
+ * med serverade 600/5 (worker-9 2026-12-02) och ~1 minut med 150/3.
+ *
+ * Därför: cordona noden, radera poddarna så att de schemaläggs om, vänta
+ * tills ingen RWX-mount finns kvar och slå sedan på schemaläggningen igen.
+ * Går det inte på timeout loggas en varning och uppgraderingen fortsätter -
+ * en långsam reboot är bättre än en uppgradering som avbryts.
+ */
+async function moveRwxConsumers(run: TalosUpgradeRun, step: TalosUpgradeStep): Promise<void> {
+	const consumers = await rwxConsumersOn(step.nodeId);
+
+	if (consumers === null) {
+		logEntry(
+			run,
+			"warn",
+			`${step.nodeId}: kunde inte läsa poddarna - hoppar över flytten av RWX-konsumenter`,
+			step.nodeId,
+		);
+		await persist(run);
+		return;
+	}
+
+	if (consumers.length === 0) {
+		return;
+	}
+
+	step.message = "Flyttar RWX-konsumenter";
+	logEntry(
+		run,
+		"info",
+		`${step.nodeId}: flyttar ${consumers.length} podd(ar) med RWX-volymer: ${consumers
+			.map((consumer) => `${consumer.namespace}/${consumer.name}`)
+			.join(", ")}`,
+		step.nodeId,
+	);
+	await persist(run);
+
+	// Cordon först - annars kan ReplicaSet lägga tillbaka podden på samma nod.
+	const cordon = await kubectlText(["cordon", step.nodeId]);
+	if (!cordon.success) {
+		logEntry(
+			run,
+			"warn",
+			`Kunde inte cordona ${step.nodeId}: ${shortenDetail(cordon.stderr.trim())} - RWX-mountarna blir kvar`,
+			step.nodeId,
+		);
+		await persist(run);
+		return;
+	}
+
+	try {
+		for (const consumer of consumers) {
+			const result = await kubectlText([
+				"delete",
+				"pod",
+				consumer.name,
+				"-n",
+				consumer.namespace,
+				"--wait=false",
+				"--grace-period=30",
+			]);
+
+			if (!result.success) {
+				logEntry(
+					run,
+					"warn",
+					`Kunde inte radera ${consumer.namespace}/${consumer.name}: ${shortenDetail(result.stderr.trim())}`,
+					step.nodeId,
+				);
+			}
+		}
+
+		const deadline = Date.now() + RWX_MOVE_TIMEOUT_MS;
+		let remaining = consumers.length;
+
+		while (Date.now() < deadline) {
+			await sleep(POLL_MS);
+			const left = await rwxConsumersOn(step.nodeId);
+			if (left === null) {
+				continue;
+			}
+			remaining = left.length;
+			if (remaining === 0) {
+				break;
+			}
+		}
+
+		if (remaining === 0) {
+			logEntry(
+				run,
+				"info",
+				`${step.nodeId}: inga RWX-mounts kvar på noden`,
+				step.nodeId,
+			);
+		} else {
+			logEntry(
+				run,
+				"warn",
+				`${step.nodeId}: ${remaining} podd(ar) med RWX-volymer finns kvar efter ${Math.round(RWX_MOVE_TIMEOUT_MS / 1000)} s - rebooten kan bli långsam`,
+				step.nodeId,
+			);
+		}
+	} finally {
+		const uncordon = await kubectlText(["uncordon", step.nodeId]);
+		if (!uncordon.success) {
+			logEntry(
+				run,
+				"warn",
+				`Kunde inte uncordona ${step.nodeId}: ${shortenDetail(uncordon.stderr.trim())}`,
+				step.nodeId,
+			);
+		}
+		await persist(run);
+	}
+}
+
 /** Feltext när en nod inte kom upp på målversionen. */
 function describeUpgradeFailure(
 	client: UpgradeClient,
@@ -659,6 +812,11 @@ async function upgradeStep(run: TalosUpgradeRun, index: number): Promise<void> {
 			return;
 		}
 	}
+
+	// 2b. RWX-volymer är NFS-mounts från noden till Longhorns share-manager.
+	//     De gör avmonteringen vid reboot långsam eller hängande, så de flyttas
+	//     medan noden fortfarande är frisk.
+	await moveRwxConsumers(run, step);
 
 	// 3. Starta uppgraderingen.
 	//

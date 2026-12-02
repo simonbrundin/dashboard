@@ -340,3 +340,75 @@ export function appendLog<T extends { at: string }>(
 		? next.slice(next.length - MAX_LOG_ENTRIES)
 		: next;
 }
+
+/** En pod som håller en RWX-volym monterad på en nod. */
+export interface RwxConsumer {
+	namespace: string;
+	name: string;
+	claim: string;
+}
+
+/** Det av `kubectl get pods -A -o json` som RWX-flytten läser. */
+export interface KubernetesPodListJson {
+	items?: {
+		metadata?: { name?: string; namespace?: string };
+		spec?: { volumes?: { persistentVolumeClaim?: { claimName?: string } }[] };
+	}[];
+}
+
+/** Det av `kubectl get pvc -A -o json` som RWX-flytten läser. */
+export interface KubernetesPvcListJson {
+	items?: {
+		metadata?: { name?: string; namespace?: string };
+		spec?: { accessModes?: string[] };
+	}[];
+}
+
+/**
+ * Poddar som monterar en RWX-volym.
+ *
+ * `pods` förväntas redan vara filtrerad till en nod (`--field-selector
+ * spec.nodeName=...`). En RWX-volym är en NFS-mount från noden till Longhorns
+ * share-manager, och en sådan mount kan få avmonteringen vid reboot att stå
+ * stilla - se moveRwxConsumers i talosUpgradeRunner.
+ */
+export function parseRwxConsumers(
+	pods: KubernetesPodListJson | null,
+	pvcs: KubernetesPvcListJson | null,
+): RwxConsumer[] {
+	const rwx = new Set<string>();
+
+	for (const pvc of pvcs?.items ?? []) {
+		const namespace = pvc.metadata?.namespace;
+		const name = pvc.metadata?.name;
+		if (!namespace || !name) {
+			continue;
+		}
+		if ((pvc.spec?.accessModes ?? []).includes("ReadWriteMany")) {
+			rwx.add(`${namespace}/${name}`);
+		}
+	}
+
+	if (rwx.size === 0) {
+		return [];
+	}
+
+	const consumers: RwxConsumer[] = [];
+	for (const pod of pods?.items ?? []) {
+		const namespace = pod.metadata?.namespace;
+		const name = pod.metadata?.name;
+		if (!namespace || !name) {
+			continue;
+		}
+
+		for (const volume of pod.spec?.volumes ?? []) {
+			const claim = volume.persistentVolumeClaim?.claimName;
+			if (claim && rwx.has(`${namespace}/${claim}`)) {
+				consumers.push({ namespace, name, claim });
+				break;
+			}
+		}
+	}
+
+	return consumers;
+}
