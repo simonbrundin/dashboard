@@ -58,8 +58,7 @@ const POLL_MS = 8_000;
 /** Ett livstecken äldre än så innebär att processen som drev körningen är borta. */
 const STALE_MS = 90_000;
 const VERSION_TIMEOUT_MS = 12_000;
-const UPGRADE_TIMEOUT_MS = 180_000;
-/** Från `upgrade` skickat till att noden svarar på målversionen. */
+/** Fran `upgrade` skickat till att noden svarar pa malversionen. */
 const NODE_BOOT_TIMEOUT_MS = 15 * 60_000;
 /** Från målversion till Ready i Kubernetes. */
 const NODE_READY_TIMEOUT_MS = 10 * 60_000;
@@ -418,12 +417,13 @@ async function warnAboutImageDrift(run: TalosUpgradeRun): Promise<void> {
 async function checkTargetVersion(run: TalosUpgradeRun): Promise<TalosPreflightCheck> {
 	const versions = await getTalosVersions(run.steps[0]?.fromVersion);
 	const found = versions.available.includes(run.targetVersion);
+	const source = versions.source === "feed" ? "live-lista" : "reservlista";
 
 	return {
 		name: `Talos v${run.targetVersion} finns`,
 		ok: found,
 		detail: found
-			? `finns i image factory (${versions.source === "feed" ? "live-lista" : "reservlista"})`
+			? `finns i image factory (${source})`
 			: `finns inte bland ${versions.available.join(", ")}`,
 	};
 }
@@ -480,6 +480,97 @@ function failStep(run: TalosUpgradeRun, step: TalosUpgradeStep, error: string): 
 	logEntry(run, "error", `${step.nodeId}: ${error}`, step.nodeId);
 }
 
+/** En `talosctl upgrade`-klient som får leva tills vi själva är klara. */
+interface UpgradeClient {
+	exited: boolean;
+	exitCode: number | null;
+	/** Senaste utdata från klienten - används i felmeddelandet. */
+	tail: string[];
+	stop: () => void;
+}
+
+/**
+ * Startar `talosctl upgrade` utan att döda den vid en timeout.
+ *
+ * Kommandot väntar på att noden ska ladda ner och verifiera installations­bilden
+ * innan det svarar, och nedladdningen kan ta flera minuter över ett långsamt
+ * nät. Dödar vi klienten mitt i avbryts pullen på noden (`context canceled`) och
+ * en uppgradering som höll på att lyckas ser ut som ett fel.
+ */
+function startUpgradeClient(ip: string, image: string): UpgradeClient {
+	const child = spawnTalosctl(["upgrade", "--image", image, "--wait=false"], ip);
+	const tail: string[] = [];
+	let buffer = "";
+
+	const client: UpgradeClient = {
+		exited: false,
+		exitCode: null,
+		tail,
+		stop: () => {
+			if (!client.exited) {
+				child.kill("SIGTERM");
+			}
+		},
+	};
+
+	const consume = (chunk: Buffer): void => {
+		buffer += chunk.toString("utf8");
+		const lines = buffer.split("\n");
+		buffer = lines.pop() ?? "";
+
+		for (const line of lines) {
+			const text = line.trim();
+			if (!text) {
+				continue;
+			}
+			tail.push(text);
+			if (tail.length > 8) {
+				tail.shift();
+			}
+		}
+	};
+
+	child.stdout?.on("data", consume);
+	child.stderr?.on("data", consume);
+	child.on("error", (error) => {
+		tail.push(error.message);
+		client.exited = true;
+		client.exitCode = 1;
+	});
+	child.on("close", (code) => {
+		if (buffer.trim()) {
+			tail.push(buffer.trim());
+			buffer = "";
+		}
+		client.exited = true;
+		client.exitCode = code ?? 1;
+	});
+
+	return client;
+}
+
+/** Feltext när en nod inte kom upp på målversionen. */
+function describeUpgradeFailure(
+	client: UpgradeClient,
+	sawDown: boolean,
+	lastSeen: string,
+	target: string,
+): string {
+	const nodeDetail = sawDown
+		? `noden kom tillbaka men kör fortfarande v${lastSeen}`
+		: `noden svarade aldrig på v${target} (senast v${lastSeen})`;
+
+	let clientDetail = "";
+	if (client.exitCode !== null && client.exitCode !== 0) {
+		const output = client.tail.join(" | ");
+		clientDetail = `talosctl: ${output || `avslutades med kod ${client.exitCode}`}`;
+	} else if (!client.exited) {
+		clientDetail = "uppgraderingsklienten körde fortfarande när tiden tog slut";
+	}
+
+	return [nodeDetail, clientDetail].filter((part) => part.length > 0).join(" - ");
+}
+
 /** Uppgraderar en nod och verifierar den. */
 async function upgradeStep(run: TalosUpgradeRun, index: number): Promise<void> {
 	const step = run.steps[index];
@@ -531,69 +622,72 @@ async function upgradeStep(run: TalosUpgradeRun, index: number): Promise<void> {
 		}
 	}
 
-	// 3. Starta uppgraderingen. `--wait=false` - vi verifierar själva, så att
-	//    ett hängande anrop inte ser ut som en pågående uppgradering i timmar.
-	const started = await runTalosctl(
-		["upgrade", "--image", image, "--wait=false"],
-		step.ip,
-		{ timeoutMs: UPGRADE_TIMEOUT_MS },
-	);
-
-	if (!started.success) {
-		failStep(
-			run,
-			step,
-			`talosctl upgrade misslyckades: ${(started.stderr || started.stdout || "okänt fel").trim()}`,
-		);
-		await persist(run);
-		return;
-	}
+	// 3. Starta uppgraderingen.
+	//
+	//    Klienten får INTE dodas av en timeout: `talosctl upgrade` vantar pa att
+	//    noden ska pulla och verifiera bilden, och en stor bild over ett
+	//    ljumskt nat kan ta flera minuter. Dodar vi den mitt i avbryts
+	//    nedladdningen och en uppgradering som var pa vag att lyckas ser ut
+	//    som ett fel (hande 2026-12-02: 'context canceled' efter 3 min).
+	//    Vi lat klienten leva och pollar nodens version sjalva i stallet.
+	const client = startUpgradeClient(step.ip, image);
+	const clientGraceMs = 60_000;
+	let clientFailureAt: number | null = null;
 
 	step.state = "upgrading";
-	step.message = "Noden installerar den nya bilden och startar om";
+	step.message = "Noden laddar ner bilden och installerar den";
 	logEntry(run, "info", `${step.nodeId}: uppgraderingen är skickad till noden`, step.nodeId);
 	await persist(run);
 
-	// 4. Vänta på att noden kommer tillbaka på målversionen. Två träffar i rad
-	//    krävs: en enstaka kan vara svaret från en nod som ännu inte startat om.
-	const bootDeadline = Date.now() + NODE_BOOT_TIMEOUT_MS;
-	let confirmed = 0;
-	let lastSeen = versionBefore;
-	let sawDown = false;
+	try {
+		// 4. Vänta på att noden kommer tillbaka på målversionen. Två träffar i
+		//    rad krävs: en enstaka kan vara svaret från en nod som ännu inte
+		//    startat om.
+		const bootDeadline = Date.now() + NODE_BOOT_TIMEOUT_MS;
+		let confirmed = 0;
+		let lastSeen = versionBefore;
+		let sawDown = false;
 
-	while (Date.now() < bootDeadline) {
-		const version = await nodeVersion(step.ip);
+		while (Date.now() < bootDeadline) {
+			const version = await nodeVersion(step.ip);
 
-		if (!version) {
-			sawDown = true;
-			confirmed = 0;
-			step.message = "Noden är otillgänglig (startar om)";
-		} else if (version === run.targetVersion) {
-			confirmed += 1;
-			step.message = `Noden kör v${version}`;
-			if (confirmed >= 2) {
-				break;
+			if (!version) {
+				sawDown = true;
+				confirmed = 0;
+				step.message = "Noden är otillgänglig (startar om)";
+			} else if (version === run.targetVersion) {
+				confirmed += 1;
+				step.message = `Noden kör v${version}`;
+				if (confirmed >= 2) {
+					break;
+				}
+			} else {
+				confirmed = 0;
+				lastSeen = version;
+				step.message = `Noden kör fortfarande v${version}`;
 			}
-		} else {
-			confirmed = 0;
-			lastSeen = version;
-			step.message = `Noden kör fortfarande v${version}`;
+
+			// En klient som avslutats med fel kan ändå ha hunnit starta
+			// uppgraderingen - ge noden en stund innan felet slås fast.
+			if (client.exited && client.exitCode !== 0 && confirmed === 0) {
+				clientFailureAt ??= Date.now();
+				step.message = "Uppgraderingsklienten rapporterade fel - verifierar noden";
+				if (Date.now() - clientFailureAt > clientGraceMs) {
+					break;
+				}
+			}
+
+			await persist(run);
+			await sleep(POLL_MS);
 		}
 
-		await persist(run);
-		await sleep(POLL_MS);
-	}
-
-	if (confirmed < 2) {
-		failStep(
-			run,
-			step,
-			sawDown
-				? `Noden kom tillbaka men kör fortfarande v${lastSeen} - uppgraderingen installerades inte`
-				: `Noden svarade aldrig på v${run.targetVersion} (senast v${lastSeen}) - kontrollera noden på konsolen`,
-		);
-		await persist(run);
-		return;
+		if (confirmed < 2) {
+			failStep(run, step, describeUpgradeFailure(client, sawDown, lastSeen, run.targetVersion));
+			await persist(run);
+			return;
+		}
+	} finally {
+		client.stop();
 	}
 
 	// 5. Verifiera i Kubernetes - Talos-versionen säger inget om kubelet.
