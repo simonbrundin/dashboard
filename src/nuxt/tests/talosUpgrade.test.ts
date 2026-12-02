@@ -16,7 +16,7 @@ import {
 import {
   nextStepIndex,
   runProgress
-} from '#shared/utils/talosUpgradeRun.ts'
+} from '#shared/utils/talosUpgradeRun'
 import { parseEtcdStatusRows } from '../server/utils/talosEtcd.ts'
 
 // Utdrag ur `talosctl get machineconfig -o yaml -n <alla noder>`: två

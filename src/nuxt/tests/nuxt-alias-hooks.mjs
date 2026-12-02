@@ -40,6 +40,9 @@ export async function resolve(specifier, context, nextResolve) {
 }
 
 function resolveWithExtension(base) {
+  // En importerad fil kan redan ha ändelse (t.ex. ".../talosUpgradeRun.ts").
+  if (existsSync(base) && !base.endsWith('/')) return base
+
   for (const suffix of CANDIDATES) {
     const candidate = base + suffix
     if (existsSync(candidate)) return candidate
