@@ -1,4 +1,5 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { promisify } from "node:util";
 import { resolve } from "node:path";
 import { homedir } from "node:os";
@@ -131,10 +132,35 @@ export function talosNodeIp(nodeName: string): string | undefined {
 /**
  * Installationsbilden (utan versionstagg) för en nod, eller undefined om
  * noden inte finns. Använd nodens egen schematic - aldrig en gemensam.
+ *
+ * Uppgraderingskörningen läser visserligen nodens egen maskinconfig, men den
+ * här tabellen är reservkällan när maskinconfigen inte går att läsa - och det
+ * som gör att varje nods plattform syns i tester utan ett kluster.
  */
 export function talosInstallerImage(nodeName: string): string | undefined {
 	const schematic = TALOS_NODES.find((node) => node.id === nodeName)?.schematic;
 	return schematic ? `${TALOS_INSTALLER_REGISTRY}/${schematic}` : undefined;
+}
+
+/** Nodens version ur `talosctl version`-utdata, utan "v". */
+export function parseServerTag(output: string): string | undefined {
+	const match = /Server:[\s\S]*?Tag:\s+v?(\d+\.\d+\.\d+)/.exec(output);
+	return match?.[1];
+}
+
+/**
+ * Startar talosctl och låter anroparen läsa utdata medan kommandot kör.
+ *
+ * Används för `upgrade-k8s`, som tar flera minuter och skriver löpande
+ * status - att vänta på hela svaret skulle ge en HTTP-timeout.
+ */
+export function spawnTalosctl(
+	args: string[],
+	nodes: string = TALOS_ENDPOINTS[0],
+): ChildProcess {
+	return spawn("talosctl", talosctlArgs(args, nodes), {
+		stdio: ["ignore", "pipe", "pipe"],
+	});
 }
 
 export interface TalosctlResult {
@@ -161,15 +187,23 @@ export function talosctlArgs(
  *
  * Äger nodvalet: argumenten får inte innehålla `--nodes` själva. Flera noder
  * anges med kommaseparerad lista, t.ex. `TALOS_ENDPOINTS.join(",")`.
+ *
+ * `timeoutMs` stänger av ett hängande anrop - en nod som är på väg ner
+ * svarar inte alltid på TCP inom rimlig tid.
  */
 export async function runTalosctl(
 	args: string[],
 	nodes: string = TALOS_ENDPOINTS[0],
+	options: { timeoutMs?: number } = {},
 ): Promise<TalosctlResult> {
 	try {
 		const { stdout, stderr } = await execFileAsync(
 			"talosctl",
 			talosctlArgs(args, nodes),
+			{
+				maxBuffer: 16 * 1024 * 1024,
+				...(options.timeoutMs ? { timeout: options.timeoutMs } : {}),
+			},
 		);
 		return { stdout, stderr, success: true };
 	} catch (error: unknown) {

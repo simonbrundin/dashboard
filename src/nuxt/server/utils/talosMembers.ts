@@ -4,6 +4,8 @@
  * YAML-parsning görs manuellt - medlemslistan är ett känt, platt format
  * och appen har ingen YAML-parser.
  */
+import { runTalosctl } from "./talos";
+
 export interface TalosMember {
 	id: string;
 	hostname: string;
@@ -97,4 +99,16 @@ export function parseMembers(yaml: string): TalosMember[] {
 	}
 
 	return members;
+}
+
+/** Läser medlemslistan ur klustret - ett anrop för alla noder. */
+export async function getTalosMembers(): Promise<TalosMember[]> {
+	const { stdout, stderr } = await runTalosctl(["get", "members", "-o", "yaml"]);
+
+	if (!stdout) {
+		console.error("Failed to get Talos members. stderr:", stderr);
+		return [];
+	}
+
+	return parseMembers(stdout);
 }
