@@ -103,3 +103,20 @@ CREATE TABLE IF NOT EXISTS pinch_bench_results (
 
 CREATE INDEX IF NOT EXISTS idx_pinch_bench_pass_rate ON pinch_bench_results(pass_rate DESC);
 CREATE INDEX IF NOT EXISTS idx_pinch_bench_matched ON pinch_bench_results(matched_slug);
+
+-- Uppgraderingskörningar för Talos/Kubernetes. Hela körningen ligger som
+-- JSONB i state-kolumnen: den läses och skrivs alltid som en helhet, och
+-- kolumnerna utanför JSON:en finns bara för att kunna sortera och felsöka.
+-- Dashboarden skapar tabellen själv om den saknas, men den ska finnas här så
+-- att Atlas äger schemat i prod.
+CREATE TABLE IF NOT EXISTS talos_upgrade_runs (
+    id TEXT PRIMARY KEY,
+    kind VARCHAR(30) NOT NULL,
+    status VARCHAR(30) NOT NULL,
+    target_version VARCHAR(30),
+    state JSONB NOT NULL,
+    started_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_talos_upgrade_runs_started ON talos_upgrade_runs(started_at DESC);

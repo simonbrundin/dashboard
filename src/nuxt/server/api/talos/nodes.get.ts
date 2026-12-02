@@ -1,5 +1,5 @@
 import { runTalosctl, TALOS_NODES } from "../../utils/talos";
-import { parseMembers } from "../../utils/talosMembers";
+import { getTalosMembers } from "../../utils/talosMembers";
 import { parseEtcdStatus } from "../../utils/talosEtcd";
 import {
 	cpuCoresByNode,
@@ -18,18 +18,6 @@ import type {
 
 /** CPU-användningen räknas ut som delta - därför behövs en egen tracker. */
 const cpuUsage = createCpuUsageTracker();
-
-/** Läser medlemslistan ur klustret. */
-export async function getTalosMembers() {
-	const { stdout, stderr } = await runTalosctl(["get", "members", "-o", "yaml"]);
-
-	if (!stdout) {
-		console.error("Failed to get Talos members. stderr:", stderr);
-		return [];
-	}
-
-	return parseMembers(stdout);
-}
 
 /**
  * Tolkar `talosctl service`-tabellen.

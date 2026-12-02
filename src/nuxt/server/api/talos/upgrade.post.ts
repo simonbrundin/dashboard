@@ -1,12 +1,21 @@
-import {
-	runTalosctl,
-	TALOS_ENDPOINTS,
-	TALOS_INSTALLER_IMAGE,
-} from "../../utils/talos";
+import { TALOS_NODES } from "../../utils/talos";
 import { readTalosIdentity } from "../../utils/talosIdentity";
+import {
+	cancelRun,
+	getRunState,
+	resumeTalosRun,
+	rollbackNode,
+	startKubernetesUpgrade,
+	startTalosUpgrade,
+} from "../../utils/talosUpgradeRunner";
 
 /**
  * Talos- och Kubernetes-uppgraderingar.
+ *
+ * Talos-uppgraderingar startar en bakgrundskörning som uppgraderar en nod i
+ * taget (se utils/talosUpgradeRunner). Svaret innehåller körningen direkt -
+ * HTTP-anropet väntar aldrig i 30 minuter, och en omladdad sida tappar inte
+ * var uppgraderingen är.
  *
  * Uppgradering och återställning är Admin-operationer i Talos - `os:operator`
  * räcker inte. Kontrollen görs här så att API:et svarar med tydligt fel
@@ -35,7 +44,7 @@ function requireAdmin(): void {
 	}
 }
 
-/** Validerar en version och returnerar den med "v"-prefix. */
+/** Validerar en version och returnerar den utan "v"-prefix. */
 function parseVersion(version: string | undefined): string {
 	const candidate = version?.trim() ?? "";
 
@@ -46,12 +55,36 @@ function parseVersion(version: string | undefined): string {
 		});
 	}
 
-	return candidate.startsWith("v") ? candidate : `v${candidate}`;
+	return candidate.startsWith("v") ? candidate.slice(1) : candidate;
+}
+
+/** Bara kända nod-id:n får skickas in - inga godtyckliga adresser. */
+function parseNodeIds(nodeIds: string[] | undefined): string[] | undefined {
+	if (!nodeIds || nodeIds.length === 0) {
+		return undefined;
+	}
+
+	const known = new Set<string>(TALOS_NODES.map((node) => node.id));
+	const unknown = nodeIds.filter((nodeId) => !known.has(nodeId));
+
+	if (unknown.length > 0) {
+		throw createError({
+			statusCode: 400,
+			message: `Okända noder: ${unknown.join(", ")}`,
+		});
+	}
+
+	return nodeIds;
 }
 
 export default eventHandler(async (event) => {
-	const body = await readBody<{ action?: string; version?: string }>(event);
-	const { action, version } = body;
+	const body = await readBody<{
+		action?: string;
+		version?: string;
+		node?: string;
+		nodes?: string[];
+	}>(event);
+	const { action, version, node, nodes } = body;
 
 	if (!action) {
 		throw createError({
@@ -65,73 +98,68 @@ export default eventHandler(async (event) => {
 	switch (action) {
 		case "upgrade-talos": {
 			const target = parseVersion(version);
+			const run = await startTalosUpgrade({
+				version: target,
+				nodeIds: parseNodeIds(nodes),
+			});
 
-			// `--wait=false` - annars skulle HTTP-anropet blocka i upp till
-			// 30 minuter.
-			const result = await runTalosctl(
-				[
-					"upgrade",
-					"--image",
-					`${TALOS_INSTALLER_IMAGE}:${target}`,
-					"--wait=false",
-				],
-				TALOS_ENDPOINTS.join(","),
-			);
+			return {
+				success: true,
+				message: `Talos-uppgradering till v${target} startad - noderna uppgraderas en i taget`,
+				run,
+			};
+		}
 
-			if (!result.success) {
+		case "resume-talos": {
+			const run = await resumeTalosRun();
+
+			return {
+				success: true,
+				message: `Körningen mot v${run.targetVersion} återupptogs`,
+				run,
+			};
+		}
+
+		case "cancel-talos": {
+			const run = await cancelRun();
+
+			if (!run) {
 				throw createError({
-					statusCode: 500,
-					message: `Talos-uppgradering till ${target} misslyckades: ${result.stderr.trim()}`,
+					statusCode: 404,
+					message: "Det finns ingen körning att avbryta",
 				});
 			}
 
 			return {
 				success: true,
-				message: `Talos-uppgradering till ${target} påbörjad`,
-				action,
+				message: run.status === "running"
+					? "Avbrott begärt - pågående nod slutförs först"
+					: "Körningen är redan avslutad",
+				run,
 			};
+		}
+
+		case "rollback-talos": {
+			if (!node) {
+				throw createError({
+					statusCode: 400,
+					message: "Ange vilken nod som ska rullas tillbaka",
+				});
+			}
+
+			const message = await rollbackNode(node);
+
+			return { success: true, message, run: await getRunState() };
 		}
 
 		case "upgrade-kubernetes": {
-			// `upgrade-k8s` vill ha versionen utan "v".
-			const target = parseVersion(version).replace(/^v/, "");
-
-			const result = await runTalosctl(
-				["upgrade-k8s", "--to", target],
-				TALOS_ENDPOINTS.join(","),
-			);
-
-			if (!result.success) {
-				throw createError({
-					statusCode: 500,
-					message: `Kubernetes-uppgradering till ${target} misslyckades: ${result.stderr.trim()}`,
-				});
-			}
+			const target = parseVersion(version);
+			const run = await startKubernetesUpgrade({ version: target });
 
 			return {
 				success: true,
-				message: `Kubernetes-uppgradering till ${target} påbörjad`,
-				action,
-			};
-		}
-
-		case "revert-talos": {
-			const result = await runTalosctl(
-				["rollback"],
-				TALOS_ENDPOINTS.join(","),
-			);
-
-			if (!result.success) {
-				throw createError({
-					statusCode: 500,
-					message: `Återställning misslyckades: ${result.stderr.trim()}`,
-				});
-			}
-
-			return {
-				success: true,
-				message: "Återställning till föregående version påbörjad",
-				action,
+				message: `Kubernetes-uppgradering till v${target} startad - följ loggen på sidan`,
+				run,
 			};
 		}
 

@@ -2,11 +2,15 @@ import { Pool } from 'pg'
 
 let pool: Pool | null = null
 
+/** Anslutningssträngen till dashboardens databas. */
+export function databaseUrl(): string {
+  return process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/dashboard'
+}
+
 export function getPool(): Pool {
   if (!pool) {
-    const connectionString = process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/dashboard'
     pool = new Pool({
-      connectionString,
+      connectionString: databaseUrl(),
       max: 10,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 30000,

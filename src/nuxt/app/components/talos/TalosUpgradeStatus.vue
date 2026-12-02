@@ -15,9 +15,6 @@ const { data, refresh } = await useAsyncData<UpgradeStatusResponse>(
 )
 
 const isRefreshing = ref(false)
-const isPerformingAction = ref(false)
-const actionMessage = ref<string | null>(null)
-const actionError = ref<string | null>(null)
 
 async function refreshStatus() {
   isRefreshing.value = true
@@ -25,48 +22,6 @@ async function refreshStatus() {
     await refresh()
   } finally {
     isRefreshing.value = false
-  }
-}
-
-async function revertTalosUpgrade() {
-  if (!confirm('Revert Talos to the previous version? This will reboot the node.')) return
-
-  isPerformingAction.value = true
-  actionMessage.value = null
-  actionError.value = null
-
-  try {
-    const result = await $fetch<{ success: boolean; message: string }>('/api/talos/upgrade', {
-      method: 'POST',
-      body: { action: 'revert-talos' },
-    })
-    actionMessage.value = result.message
-    await refresh()
-  } catch (err: unknown) {
-    actionError.value = (err as { message?: string })?.message || 'Failed to revert upgrade'
-  } finally {
-    isPerformingAction.value = false
-  }
-}
-
-async function startTalosUpgrade() {
-  if (!confirm('Start Talos upgrade?')) return
-
-  isPerformingAction.value = true
-  actionMessage.value = null
-  actionError.value = null
-
-  try {
-    const result = await $fetch<{ success: boolean; message: string }>('/api/talos/upgrade', {
-      method: 'POST',
-      body: { action: 'upgrade-talos', version: data.value?.talos?.latestVersion },
-    })
-    actionMessage.value = result.message
-    await refresh()
-  } catch (err: unknown) {
-    actionError.value = (err as { message?: string })?.message || 'Failed to start upgrade'
-  } finally {
-    isPerformingAction.value = false
   }
 }
 
@@ -143,32 +98,15 @@ onUnmounted(() => {
         <div class="space-y-2">
           <div class="flex items-center gap-2">
             <UButton
-              v-if="data.talos.upgradeAvailable"
               size="sm"
-              :loading="isPerformingAction"
-              @click="startTalosUpgrade"
+              to="/talos/upgrade"
             >
-              <UIcon name="i-lucide-download" class="size-4 mr-2" />
-              Upgrade Talos
-            </UButton>
-            <UButton
-              size="sm"
-              variant="outline"
-              :loading="isPerformingAction"
-              @click="revertTalosUpgrade"
-            >
-              <UIcon name="i-lucide-undo-2" class="size-4 mr-2" />
-              Rollback
+              <UIcon name="i-lucide-arrow-up-circle" class="size-4 mr-2" />
+              Öppna uppgraderingssidan
             </UButton>
             <span class="text-xs text-muted">
-              Upgrades are applied node-by-node with automatic rollback on failure
+              Uppgradering och återställning sker nod för nod på uppgraderingssidan
             </span>
-          </div>
-          <div v-if="actionMessage" class="p-2 rounded bg-success/10 text-success text-sm">
-            {{ actionMessage }}
-          </div>
-          <div v-if="actionError" class="p-2 rounded bg-error/10 text-error text-sm">
-            {{ actionError }}
           </div>
         </div>
       </template>

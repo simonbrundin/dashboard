@@ -18,6 +18,56 @@ function splitRow(row: string): string[] {
 		.filter((cell) => cell.length > 0);
 }
 
+/** En rad ur `talosctl etcd status` - en etcd-medlem. */
+export interface EtcdMemberRow {
+	node: string;
+	member: string;
+	leader: string;
+	/** Feltexten i ERRORS-kolumnen, tom när medlemmen är frisk. */
+	errors: string;
+	healthy: boolean;
+}
+
+/**
+ * Tolkar alla rader i `talosctl etcd status`.
+ *
+ * Ett anrop ger bara status för den medlem som svarade, så en kontroll av
+ * hela klustrets quorum kräver ett anrop per controlplane. Den här
+ * funktionen tolkar ett sådant svar; sammanvägningen gör anroparen.
+ */
+export function parseEtcdStatusRows(output: string): EtcdMemberRow[] {
+	const lines = output
+		.split("\n")
+		.filter((line) => line.trim().length > 0);
+	const header = lines[0];
+	if (!header) {
+		return [];
+	}
+
+	const columns = splitRow(header);
+	const errorColumn = columns.indexOf("ERRORS");
+
+	const rows: EtcdMemberRow[] = [];
+	for (const line of lines.slice(1)) {
+		const values = splitRow(line);
+		const node = values[columns.indexOf("NODE")];
+		if (!node) {
+			continue;
+		}
+
+		const errors = errorColumn === -1 ? "" : (values[errorColumn] ?? "");
+		rows.push({
+			node,
+			member: values[columns.indexOf("MEMBER")] ?? "",
+			leader: values[columns.indexOf("LEADER")] ?? "",
+			errors,
+			healthy: errors.length === 0 || errors === "-",
+		});
+	}
+
+	return rows;
+}
+
 /**
  * Tolkar `talosctl etcd status`-tabellen.
  *

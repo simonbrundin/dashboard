@@ -1,144 +1,183 @@
 <script setup lang="ts">
-import type {
-  TalosNode,
-  TalosClusterStatus,
-  VersionsResponse,
-} from '#shared/types/talos'
+import type { TalosUpgradeOverview } from '#shared/types/talosUpgrade'
+import { runProgress } from '#shared/utils/talosUpgradeRun'
 
-interface TalosNodesResponse {
-  nodes: TalosNode[]
-  cluster: TalosClusterStatus
-}
+type VersionItem = { label: string, value: string }
 
-const { data, refresh } = await useAsyncData<TalosNodesResponse>(
-  'talos-nodes-upgrade',
-  () => $fetch('/api/talos/nodes'),
+const { data, refresh, pending } = await useAsyncData<TalosUpgradeOverview>(
+  'talos-upgrade-overview',
+  () => $fetch('/api/talos/upgrade-overview'),
   {
     server: false,
+    default: () => ({
+      serverTime: new Date().toISOString(),
+      run: null,
+      nodes: [],
+      talos: { current: 'unknown', latest: 'unknown', available: [] },
+      kubernetes: { current: 'unknown', latest: 'unknown', available: [] },
+    }),
   },
 )
 
-const { data: upgradeStatus, refresh: refreshUpgradeStatus } = await useFetch<VersionsResponse>('/api/talos/available-versions')
+/* ------------------------------------------------------------------ */
+/* Polling: tätt medan en körning pågår, glest annars.                */
+/* ------------------------------------------------------------------ */
+
+const REFRESH_RUNNING_MS = 4000
+const REFRESH_IDLE_MS = 20000
+
+let timer: ReturnType<typeof setInterval> | null = null
+
+function scheduleRefresh(): void {
+  if (timer) {
+    clearInterval(timer)
+  }
+  const interval = data.value?.run?.status === 'running' ? REFRESH_RUNNING_MS : REFRESH_IDLE_MS
+  timer = setInterval(() => void refresh(), interval)
+}
+
+onMounted(scheduleRefresh)
+onUnmounted(() => {
+  if (timer) {
+    clearInterval(timer)
+  }
+})
+watch(() => data.value?.run?.status, scheduleRefresh)
+
+/* ------------------------------------------------------------------ */
+/* Val av versioner                                                    */
+/* ------------------------------------------------------------------ */
 
 const selectedTalosVersion = ref('')
 const selectedK8sVersion = ref('')
-const isUpgrading = ref(false)
-const upgradeMessage = ref('')
 const showConfirmTalos = ref(false)
 const showConfirmK8s = ref(false)
+const busy = ref(false)
+const actionMessage = ref('')
+const actionError = ref('')
 
-// Versionerna kommer från API:et, som hämtar dem dynamiskt (image factory
-// respektive dl.k8s.io). USelect läser `label` och `value` ur objekten som
-// default (label-key="label", value-key="value"), så v-modellen håller en
-// versionssträng. Senaste och körande version markeras i etiketten.
-type VersionItem = { label: string, value: string }
-
-function versionItems(available: string[], latest?: string, current?: string): VersionItem[] {
+function versionItems(available: string[], current?: string, latest?: string): VersionItem[] {
   return available.map((version) => {
     const marks: string[] = []
-    if (latest && version === latest) marks.push('latest')
-    if (current && version === current) marks.push('current')
+    if (version === latest) marks.push('senaste')
+    if (version === current) marks.push('körande')
     return {
       label: `v${version}${marks.length > 0 ? ` (${marks.join(', ')})` : ''}`,
-      value: `v${version}`,
+      value: version,
     }
   })
 }
 
 const talosVersions = computed(() =>
-  versionItems(
-    upgradeStatus.value?.talos?.available || [],
-    upgradeStatus.value?.talos?.latest,
-    upgradeStatus.value?.talos?.current,
-  ),
+  versionItems(data.value?.talos.available ?? [], data.value?.talos.current, data.value?.talos.latest),
 )
-
 const k8sVersions = computed(() =>
-  versionItems(
-    upgradeStatus.value?.kubernetes?.available || [],
-    upgradeStatus.value?.kubernetes?.latest,
-    upgradeStatus.value?.kubernetes?.current,
-  ),
+  versionItems(data.value?.kubernetes.available ?? [], data.value?.kubernetes.current, data.value?.kubernetes.latest),
 )
 
-const allNodes = computed(() => data.value?.nodes || [])
-const onlineNodes = computed(() => allNodes.value.filter(n => n.online))
-const offlineNodes = computed(() => allNodes.value.filter(n => !n.online))
+watch(
+  () => data.value?.talos.latest,
+  (latest) => {
+    if (!selectedTalosVersion.value && latest && latest !== 'unknown') {
+      selectedTalosVersion.value = latest
+    }
+  },
+  { immediate: true },
+)
+watch(
+  () => data.value?.kubernetes.latest,
+  (latest) => {
+    if (!selectedK8sVersion.value && latest && latest !== 'unknown') {
+      selectedK8sVersion.value = latest
+    }
+  },
+  { immediate: true },
+)
+
+/* ------------------------------------------------------------------ */
+/* Härledda värden                                                     */
+/* ------------------------------------------------------------------ */
+
+const run = computed(() => data.value?.run ?? null)
+const isRunning = computed(() => run.value?.status === 'running')
+const targetVersion = computed(() => (run.value?.status === 'running' ? run.value.targetVersion : selectedTalosVersion.value))
+const progress = computed(() => (run.value ? runProgress(run.value) : null))
+const nodes = computed(() => data.value?.nodes ?? [])
+const onlineNodes = computed(() => nodes.value.filter(node => node.online).length)
+const nodesBehind = computed(() => nodes.value.filter(node => node.talosVersion !== data.value?.talos.latest).length)
 
 const talosUpgradeAvailable = computed(() => {
-  if (!upgradeStatus.value?.talos) return false
-  return upgradeStatus.value.talos.current !== upgradeStatus.value.talos.latest
+  const latest = data.value?.talos.latest
+  return Boolean(latest) && latest !== 'unknown' && nodesBehind.value > 0
 })
 
-const talosUpgradeAction = computed(() => {
-  if (!upgradeStatus.value?.talos) return 'Upgrade'
-  const current = upgradeStatus.value.talos.current
-  const latest = upgradeStatus.value.talos.latest
-  const [cMajor = 0, cMinor = 0] = current.split('.').map(Number)
-  const [lMajor = 0, lMinor = 0] = latest.split('.').map(Number)
-  if (lMajor > cMajor || lMinor > cMinor) return 'Upgrade'
-  if (lMajor < cMajor || lMinor < cMinor) return 'Downgrade'
-  return 'Unchanged'
-})
+/* ------------------------------------------------------------------ */
+/* API-anrop                                                           */
+/* ------------------------------------------------------------------ */
 
-async function performUpgrade(type: 'talos' | 'kubernetes', version: string) {
-  if (!version) {
-    upgradeMessage.value = 'Välj en version först.'
-    return
-  }
+function errorMessage(error: unknown): string {
+  const err = error as { data?: { message?: string }, message?: string }
+  return err.data?.message || err.message || 'Okänt fel'
+}
 
-  isUpgrading.value = true
-  upgradeMessage.value = ''
+async function post(body: Record<string, unknown>): Promise<{ message?: string }> {
+  busy.value = true
+  actionError.value = ''
+  actionMessage.value = ''
 
   try {
-    const action = type === 'talos' ? 'upgrade-talos' : 'upgrade-kubernetes'
-    const response = await $fetch('/api/talos/upgrade', {
+    const response = await $fetch<{ message?: string }>('/api/talos/upgrade', {
       method: 'POST',
-      body: { action, version }
+      body,
     })
-
-    upgradeMessage.value = response.message || `${type} upgrade initiated`
-    await refreshUpgradeStatus()
-  } catch (err: unknown) {
-    const error = err as { data?: { message?: string }; message?: string }
-    upgradeMessage.value = `Error: ${error.data?.message || error.message}`
+    actionMessage.value = response.message || 'Klart'
+    return response
+  } catch (error: unknown) {
+    actionError.value = errorMessage(error)
+    return {}
   } finally {
-    isUpgrading.value = false
+    busy.value = false
     showConfirmTalos.value = false
     showConfirmK8s.value = false
-  }
-}
-
-const isRefreshing = ref(false)
-
-async function refreshData() {
-  isRefreshing.value = true
-  try {
     await refresh()
-    await refreshUpgradeStatus()
-  } finally {
-    isRefreshing.value = false
+    scheduleRefresh()
   }
 }
 
-const refreshInterval = ref<ReturnType<typeof setInterval> | null>(null)
+async function startTalosUpgrade(): Promise<void> {
+  await post({ action: 'upgrade-talos', version: selectedTalosVersion.value })
+}
 
-onMounted(() => {
-  refreshInterval.value = setInterval(refreshData, 30000)
-})
+async function resumeUpgrade(): Promise<void> {
+  await post({ action: 'resume-talos' })
+}
 
-onUnmounted(() => {
-  if (refreshInterval.value) {
-    clearInterval(refreshInterval.value)
+async function cancelUpgrade(): Promise<void> {
+  await post({ action: 'cancel-talos' })
+}
+
+async function rollbackNode(nodeId: string): Promise<void> {
+  if (!confirm(`Rulla tillbaka ${nodeId} till föregående installation? Noden startar om.`)) {
+    return
   }
-})
+  await post({ action: 'rollback-talos', node: nodeId })
+}
+
+async function startKubernetesUpgrade(): Promise<void> {
+  await post({ action: 'upgrade-kubernetes', version: selectedK8sVersion.value })
+}
+
+async function refreshData(): Promise<void> {
+  await refresh()
+  scheduleRefresh()
+}
 </script>
 
 <template>
   <ClientOnly>
     <UDashboardPanel id="talos-upgrade">
       <template #header>
-        <UDashboardNavbar title="Upgrade Cluster">
+        <UDashboardNavbar title="Uppgradera klustret">
           <template #leading>
             <UButton
               variant="ghost"
@@ -148,154 +187,183 @@ onUnmounted(() => {
             />
           </template>
           <template #trailing>
-            <UButton
-              variant="ghost"
-              size="sm"
-              square
-              :loading="isRefreshing"
-              @click="refreshData"
-            >
-              <UIcon name="i-lucide-refresh-cw" class="size-4" />
-            </UButton>
+            <div class="flex items-center gap-2">
+              <span class="text-xs text-muted hidden sm:inline">
+                uppdaterad {{ new Date(data?.serverTime || Date.now()).toLocaleTimeString('sv-SE') }}
+              </span>
+              <UButton
+                variant="ghost"
+                size="sm"
+                square
+                :loading="pending"
+                @click="refreshData"
+              >
+                <UIcon name="i-lucide-refresh-cw" class="size-4" />
+              </UButton>
+            </div>
           </template>
         </UDashboardNavbar>
       </template>
 
       <template #body>
         <div class="p-6 space-y-6">
-          <!-- Header -->
-          <div class="flex items-center gap-4">
+          <!-- Översikt -->
+          <div class="flex flex-wrap items-center gap-4">
             <div class="p-3 rounded-lg bg-primary/10">
               <UIcon name="i-lucide-upload" class="size-8 text-primary" />
             </div>
-            <div>
-              <h1 class="text-2xl font-bold">Upgrade Cluster</h1>
-              <p class="text-muted">Safely upgrade Talos and Kubernetes versions</p>
+            <div class="flex-1">
+              <h1 class="text-2xl font-bold">Uppgradera klustret</h1>
+              <p class="text-muted">
+                Noderna uppgraderas en i taget, med nodens egen installationsimage.
+                Förloppet ligger kvar även om sidan laddas om.
+              </p>
             </div>
           </div>
 
-          <!-- Cluster Status Summary -->
-          <UCard>
-            <template #header>
-              <div class="flex items-center gap-2">
-                <UIcon name="i-lucide-info" class="size-4" />
-                <span class="font-medium">Cluster Status</span>
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <UCard>
+              <div class="text-center">
+                <div class="text-2xl font-bold font-mono">{{ data?.talos.current === 'unknown' ? '—' : `v${data?.talos.current}` }}</div>
+                <div class="text-xs text-muted">Talos (kluster)</div>
               </div>
-            </template>
-            <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div class="text-center p-3 rounded-lg bg-naturals-n2">
-                <div class="text-2xl font-bold">{{ allNodes.length }}</div>
-                <div class="text-xs text-muted">Total Nodes</div>
+            </UCard>
+            <UCard>
+              <div class="text-center">
+                <div class="text-2xl font-bold font-mono text-primary">{{ data?.talos.latest === 'unknown' ? '—' : `v${data?.talos.latest}` }}</div>
+                <div class="text-xs text-muted">Talos (senaste)</div>
               </div>
-              <div class="text-center p-3 rounded-lg bg-naturals-n2">
-                <div class="text-2xl font-bold text-success">{{ onlineNodes.length }}</div>
-                <div class="text-xs text-muted">Online</div>
+            </UCard>
+            <UCard>
+              <div class="text-center">
+                <div class="text-2xl font-bold">
+                  {{ onlineNodes }}<span class="text-muted text-base">/{{ nodes.length }}</span>
+                </div>
+                <div class="text-xs text-muted">Noder online</div>
               </div>
-              <div class="text-center p-3 rounded-lg bg-naturals-n2">
-                <div class="text-2xl font-bold text-error">{{ offlineNodes.length }}</div>
-                <div class="text-xs text-muted">Offline</div>
+            </UCard>
+            <UCard>
+              <div class="text-center">
+                <div class="text-2xl font-bold" :class="nodesBehind > 0 ? 'text-warning' : 'text-success'">
+                  {{ nodesBehind }}
+                </div>
+                <div class="text-xs text-muted">Noder före senaste</div>
               </div>
-              <div class="text-center p-3 rounded-lg bg-naturals-n2">
-                <div class="text-2xl font-bold text-primary">{{ upgradeStatus?.talos?.current || '...' }}</div>
-                <div class="text-xs text-muted">Talos Version</div>
-              </div>
-            </div>
-          </UCard>
-
-          <!-- Messages -->
-          <div
-            v-if="upgradeMessage"
-            class="rounded-lg p-4"
-            :class="upgradeMessage.includes('Error') ? 'bg-error/10 border border-error/20' : 'bg-primary/10 border border-primary/20'"
-          >
-            <p class="text-sm" :class="upgradeMessage.includes('Error') ? 'text-error' : 'text-primary'">
-              {{ upgradeMessage }}
-            </p>
+            </UCard>
           </div>
 
-          <!-- Talos Upgrade -->
+          <!-- Meddelanden -->
+          <UAlert
+            v-if="actionError"
+            color="error"
+            variant="subtle"
+            icon="i-lucide-alert-octagon"
+            title="Åtgärden misslyckades"
+            :description="actionError"
+          />
+          <UAlert
+            v-else-if="actionMessage"
+            color="primary"
+            variant="subtle"
+            icon="i-lucide-info"
+            :description="actionMessage"
+          />
+
+          <!-- Körningens läge -->
+          <TalosUpgradeRunStatus
+            :run="run"
+            :busy="busy"
+            @cancel="cancelUpgrade"
+            @resume="resumeUpgrade"
+            @rollback="rollbackNode"
+          />
+
+          <!-- Talos-uppgradering -->
           <UCard>
             <template #header>
-              <div class="flex items-center justify-between">
+              <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex items-center gap-2">
                   <UIcon name="i-lucide-server" class="size-5 text-primary" />
-                  <span class="font-semibold">Talos Upgrade</span>
+                  <span class="font-semibold">Talos</span>
                 </div>
-                <UBadge v-if="talosUpgradeAvailable" color="success" variant="subtle">
-                  Upgrade Available
+                <UBadge v-if="talosUpgradeAvailable" color="warning" variant="subtle">
+                  {{ nodesBehind }} noder före v{{ data?.talos.latest }}
                 </UBadge>
-                <UBadge v-else color="neutral" variant="subtle">
-                  Up to Date
+                <UBadge v-else color="success" variant="subtle">
+                  Alla på senaste version
                 </UBadge>
               </div>
             </template>
 
             <div class="space-y-4">
-              <div class="flex items-center justify-between p-4 rounded-lg bg-naturals-n2">
-                <div>
-                  <div class="text-sm text-muted">Current Version</div>
-                  <div class="text-xl font-bold">v{{ upgradeStatus?.talos?.current || '...' }}</div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div class="p-4 rounded-lg bg-naturals-n2">
+                  <div class="text-sm text-muted">Klustrets version</div>
+                  <div class="text-xl font-bold font-mono">
+                    {{ data?.talos.current === 'unknown' ? 'okänd' : `v${data?.talos.current}` }}
+                  </div>
                 </div>
-                <UIcon name="i-lucide-arrow-right" class="size-6 text-muted" />
-                <div class="text-right">
-                  <div class="text-sm text-muted">Target Version</div>
-                  <div class="text-xl font-bold text-success">v{{ upgradeStatus?.talos?.latest }}</div>
-                </div>
-              </div>
-
-              <div v-if="isUpgrading" class="p-4 rounded-lg bg-warning/10 border border-warning/20">
-                <div class="flex items-center gap-3">
-                  <UIcon name="i-lucide-loader" class="size-5 animate-spin text-warning" />
-                  <div>
-                    <div class="font-medium">Upgrade in Progress</div>
-                    <div class="text-sm text-muted">Please wait while the upgrade completes...</div>
+                <div class="p-4 rounded-lg bg-naturals-n2">
+                  <div class="text-sm text-muted">Senaste stabila</div>
+                  <div class="text-xl font-bold font-mono text-success">
+                    {{ data?.talos.latest === 'unknown' ? 'okänd' : `v${data?.talos.latest}` }}
                   </div>
                 </div>
               </div>
 
+              <div v-if="isRunning" class="p-4 rounded-lg bg-warning/10 border border-warning/20 text-sm">
+                <div class="flex items-center gap-2 font-medium">
+                  <UIcon name="i-lucide-loader" class="size-4 animate-spin text-warning" />
+                  Uppgradering pågår
+                </div>
+                <p class="text-muted mt-1">
+                  {{ progress?.done ?? 0 }} av {{ progress?.total ?? 0 }} noder klara.
+                  En ny uppgradering kan startas när körningen är klar eller avbruten.
+                </p>
+              </div>
+
               <div v-else class="space-y-3">
-                <div>
-                  <label class="text-sm font-medium mb-2 block">Select Version</label>
+                <UFormField label="Målversion">
                   <USelect
                     v-model="selectedTalosVersion"
                     :items="talosVersions"
                     class="w-full"
                   />
-                </div>
+                </UFormField>
 
-                <div v-if="!showConfirmTalos" class="flex gap-2">
+                <div v-if="!showConfirmTalos" class="flex flex-wrap items-center gap-2">
                   <UButton
-                    :disabled="!talosUpgradeAvailable"
-                    color="primary"
+                    :disabled="!selectedTalosVersion || selectedTalosVersion === 'unknown'"
+                    :loading="busy"
                     @click="showConfirmTalos = true"
                   >
-                    {{ talosUpgradeAction }} Talos
+                    <UIcon name="i-lucide-arrow-up-circle" class="size-4 mr-2" />
+                    {{ selectedTalosVersion && selectedTalosVersion !== 'unknown' ? `Uppgradera till v${selectedTalosVersion}` : 'Välj version' }}
                   </UButton>
-                  <UButton
-                    variant="outline"
-                    to="/talos/cluster"
-                  >
-                    Cancel
-                  </UButton>
+                  <span class="text-xs text-muted">
+                    Noder som redan kör målversionen hoppas över
+                  </span>
                 </div>
 
                 <div v-else class="p-4 rounded-lg bg-warning/10 border border-warning/20 space-y-3">
                   <div class="flex items-start gap-3">
                     <UIcon name="i-lucide-alert-triangle" class="size-5 text-warning shrink-0 mt-0.5" />
-                    <div>
-                      <p class="font-medium">Confirm Upgrade</p>
-                      <p class="text-sm text-muted">
-                        This will upgrade Talos to {{ selectedTalosVersion }}. 
-                        Nodes are upgraded sequentially. Control plane may experience brief downtime.
-                      </p>
+                    <div class="text-sm">
+                      <p class="font-medium">Uppgradera klustret till v{{ selectedTalosVersion }}?</p>
+                      <ul class="mt-2 space-y-1 text-muted list-disc list-inside">
+                        <li>Control planes uppgraderas först, en i taget, så att etcd behåller quorum.</li>
+                        <li>Varje nod verifieras på målversionen och som Ready innan nästa påbörjas.</li>
+                        <li>Nodens egen installationsimage (schema ur maskinconfigen) används.</li>
+                        <li>Förloppet sparas och kan återupptas om något går fel.</li>
+                      </ul>
                     </div>
                   </div>
                   <div class="flex gap-2">
-                    <UButton color="error" @click="performUpgrade('talos', selectedTalosVersion)">
-                      Confirm Upgrade
+                    <UButton color="error" :loading="busy" @click="startTalosUpgrade">
+                      Starta uppgradering
                     </UButton>
                     <UButton color="neutral" variant="outline" @click="showConfirmTalos = false">
-                      Cancel
+                      Avbryt
                     </UButton>
                   </div>
                 </div>
@@ -303,75 +371,89 @@ onUnmounted(() => {
             </div>
           </UCard>
 
-          <!-- Kubernetes Upgrade -->
+          <!-- Noder -->
+          <TalosUpgradeNodeTable :nodes="nodes" :target-version="targetVersion" />
+
+          <!-- Logg -->
+          <TalosUpgradeLog :log="run?.log ?? []" />
+
+          <!-- Kubernetes -->
           <UCard>
             <template #header>
-              <div class="flex items-center gap-2">
-                <UIcon name="i-lucide-box" class="size-5 text-secondary" />
-                <span class="font-semibold">Kubernetes Upgrade</span>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <UIcon name="i-lucide-box" class="size-5 text-secondary" />
+                  <span class="font-semibold">Kubernetes</span>
+                </div>
+                <UBadge
+                  :color="data?.kubernetes.current === data?.kubernetes.latest ? 'success' : 'warning'"
+                  variant="subtle"
+                >
+                  {{ data?.kubernetes.current === data?.kubernetes.latest ? 'Uppdaterad' : 'Uppgradering tillgänglig' }}
+                </UBadge>
               </div>
             </template>
 
             <div class="space-y-4">
-              <div class="flex items-center justify-between p-4 rounded-lg bg-naturals-n2">
-                <div>
-                  <div class="text-sm text-muted">Current Version</div>
-                  <div class="text-xl font-bold">{{ upgradeStatus?.kubernetes?.current || 'unknown' }}</div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div class="p-4 rounded-lg bg-naturals-n2">
+                  <div class="text-sm text-muted">Körande version</div>
+                  <div class="text-xl font-bold font-mono">
+                    {{ data?.kubernetes.current === 'unknown' ? 'okänd' : `v${data?.kubernetes.current}` }}
+                  </div>
                 </div>
-                <UIcon name="i-lucide-arrow-right" class="size-6 text-muted" />
-                <div class="text-right">
-                  <div class="text-sm text-muted">Target Version</div>
-                  <div class="text-xl font-bold text-success">{{ selectedK8sVersion || '—' }}</div>
-                </div>
-              </div>
-
-              <div v-if="isUpgrading" class="p-4 rounded-lg bg-warning/10 border border-warning/20">
-                <div class="flex items-center gap-3">
-                  <UIcon name="i-lucide-loader" class="size-5 animate-spin text-warning" />
-                  <div>
-                    <div class="font-medium">Kubernetes Upgrade in Progress</div>
-                    <div class="text-sm text-muted">Control plane is being upgraded first...</div>
+                <div class="p-4 rounded-lg bg-naturals-n2">
+                  <div class="text-sm text-muted">Senaste stabila</div>
+                  <div class="text-xl font-bold font-mono text-success">
+                    {{ data?.kubernetes.latest === 'unknown' ? 'okänd' : `v${data?.kubernetes.latest}` }}
                   </div>
                 </div>
               </div>
 
+              <div v-if="isRunning" class="text-sm text-muted">
+                Vänta tills den pågående körningen är klar.
+              </div>
+
               <div v-else class="space-y-3">
-                <div>
-                  <label class="text-sm font-medium mb-2 block">Select Version</label>
+                <UFormField label="Målversion">
                   <USelect
                     v-model="selectedK8sVersion"
                     :items="k8sVersions"
                     class="w-full"
                   />
-                </div>
+                </UFormField>
 
-                <div v-if="!showConfirmK8s">
+                <div v-if="!showConfirmK8s" class="flex flex-wrap items-center gap-2">
                   <UButton
-                    color="primary"
+                    :disabled="!selectedK8sVersion"
+                    :loading="busy"
                     @click="showConfirmK8s = true"
                   >
-                    Upgrade Kubernetes
+                    <UIcon name="i-lucide-arrow-up-circle" class="size-4 mr-2" />
+                    Uppgradera Kubernetes
                   </UButton>
+                  <span class="text-xs text-muted">
+                    Minor-versioner kan inte hoppas över
+                  </span>
                 </div>
 
                 <div v-else class="p-4 rounded-lg bg-warning/10 border border-warning/20 space-y-3">
                   <div class="flex items-start gap-3">
                     <UIcon name="i-lucide-alert-triangle" class="size-5 text-warning shrink-0 mt-0.5" />
-                    <div>
-                      <p class="font-medium">Confirm Kubernetes Upgrade</p>
-                      <p class="text-sm text-muted">
-                        This will upgrade Kubernetes to {{ selectedK8sVersion }}.
-                        Control plane is upgraded first, then workers. 
-                        You cannot skip minor versions.
+                    <div class="text-sm">
+                      <p class="font-medium">Uppgradera Kubernetes till v{{ selectedK8sVersion }}?</p>
+                      <p class="text-muted mt-1">
+                        Control plane-komponenterna uppgraderas först, sedan kubelet på alla noder.
+                        Kommandot körs i bakgrunden och loggen uppdateras löpande.
                       </p>
                     </div>
                   </div>
                   <div class="flex gap-2">
-                    <UButton color="error" @click="performUpgrade('kubernetes', selectedK8sVersion)">
-                      Confirm Upgrade
+                    <UButton color="error" :loading="busy" @click="startKubernetesUpgrade">
+                      Starta uppgradering
                     </UButton>
                     <UButton color="neutral" variant="outline" @click="showConfirmK8s = false">
-                      Cancel
+                      Avbryt
                     </UButton>
                   </div>
                 </div>
@@ -379,36 +461,41 @@ onUnmounted(() => {
             </div>
           </UCard>
 
-          <!-- Info Card -->
+          <!-- Så funkar det -->
           <UCard class="border-primary/20 bg-primary/5">
             <template #header>
               <div class="flex items-center gap-2 text-primary">
-                <UIcon name="i-lucide-lightbulb" class="size-4" />
-                <span class="font-medium">Upgrade Information</span>
+                <UIcon name="i-lucide-shield-check" class="size-4" />
+                <span class="font-medium">Så skyddas uppgraderingen</span>
               </div>
             </template>
             <ul class="space-y-2 text-sm text-muted">
               <li class="flex items-start gap-2">
                 <UIcon name="i-lucide-check" class="size-4 text-success shrink-0 mt-0.5" />
-                Talos upgrades are performed sequentially to maintain cluster availability
+                Aldrig två control planes samtidigt - etcd måste behålla quorum.
               </li>
               <li class="flex items-start gap-2">
                 <UIcon name="i-lucide-check" class="size-4 text-success shrink-0 mt-0.5" />
-                Control plane nodes are upgraded first, then worker nodes
+                Före varje control plane kontrolleras att en majoritet av etcd-medlemmarna är friska.
               </li>
               <li class="flex items-start gap-2">
                 <UIcon name="i-lucide-check" class="size-4 text-success shrink-0 mt-0.5" />
-                Kubernetes upgrades require compatible Talos version
+                Noden måste svara på målversionen <span class="text-muted">och</span> bli Ready i Kubernetes innan nästa nod påbörjas.
               </li>
               <li class="flex items-start gap-2">
                 <UIcon name="i-lucide-check" class="size-4 text-success shrink-0 mt-0.5" />
-                You can monitor the upgrade progress in the Ongoing Operations panel
+                Ett fel stoppar körningen - återstående noder lämnas orörda och kan startas separat.
+              </li>
+              <li class="flex items-start gap-2">
+                <UIcon name="i-lucide-check" class="size-4 text-success shrink-0 mt-0.5" />
+                Körningen sparas i databasen: en omladdad sida, eller en omstartad dashboard, tappar inte läget.
               </li>
             </ul>
           </UCard>
         </div>
       </template>
     </UDashboardPanel>
+
     <template #fallback>
       <div class="flex items-center justify-center h-screen">
         <UIcon name="i-lucide-loader" class="size-8 animate-spin text-primary" />
