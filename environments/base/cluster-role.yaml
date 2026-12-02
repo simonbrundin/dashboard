@@ -34,6 +34,17 @@ rules:
   - apiGroups: ["apps"]
     resources: ["deployments"]
     verbs: ["get", "list"]
+  # RWX-flytten inför en uppgradering (moveRwxConsumers): vilka poddar på
+  # noden som monterar en ReadWriteMany-PVC. De poddarna måste bort innan
+  # rebooten, annars hänger avmonteringen av NFS-mounten - 12 minuter vid
+  # worker-9:s uppgradering 2026-12-02. delete behövs för att flytta dem;
+  # PVC:erna läses bara.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list"]
   - apiGroups: ["gateway.networking.k8s.io"]
     resources: ["httproutes"]
     verbs: ["get", "list"]

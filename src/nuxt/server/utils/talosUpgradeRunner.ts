@@ -347,16 +347,18 @@ async function waitForKubernetesReady(
 async function checkNodesReachable(run: TalosUpgradeRun): Promise<TalosPreflightCheck> {
 	const unresponsive: string[] = [];
 
-	await Promise.all(
-		run.steps.map(async (step) => {
-			const version = await nodeVersion(step.ip);
-			if (!version) {
-				unresponsive.push(step.nodeId);
-			} else if (step.fromVersion === "unknown") {
-				step.fromVersion = version;
-			}
-		}),
-	);
+	// Sekventiellt och med en omgång: tolv samtidiga talosctl-anrop mot samma
+	// endpoints gav sporadiska timeout i förkontrollen 2026-12-02 - olika noder
+	// föll vid varje körning, medan samma anrop svarade direkt efteråt.
+	for (const step of run.steps) {
+		const version = (await nodeVersion(step.ip)) ?? (await nodeVersion(step.ip));
+
+		if (!version) {
+			unresponsive.push(step.nodeId);
+		} else if (step.fromVersion === "unknown") {
+			step.fromVersion = version;
+		}
+	}
 
 	return {
 		name: "Talos-API på alla noder",
