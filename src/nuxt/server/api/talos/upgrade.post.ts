@@ -15,7 +15,9 @@ import {
  * Talos-uppgraderingar startar en bakgrundskörning som uppgraderar en nod i
  * taget (se utils/talosUpgradeRunner). Svaret innehåller körningen direkt -
  * HTTP-anropet väntar aldrig i 30 minuter, och en omladdad sida tappar inte
- * var uppgraderingen är.
+ * var uppgraderingen är. Nodernas egna scheman bevaras: körningen hämtar
+ * installationsimagen ur respektive nods maskinconfig (med nodtabellen som
+ * reservkälla).
  *
  * Uppgradering och återställning är Admin-operationer i Talos - `os:operator`
  * räcker inte. Kontrollen görs här så att API:et svarar med tydligt fel
@@ -59,13 +61,24 @@ function parseVersion(version: string | undefined): string {
 }
 
 /** Bara kända nod-id:n får skickas in - inga godtyckliga adresser. */
-function parseNodeIds(nodeIds: string[] | undefined): string[] | undefined {
-	if (!nodeIds || nodeIds.length === 0) {
+function parseNodeIds(
+	nodes: string[] | undefined,
+	node?: string,
+): string[] | undefined {
+	// `node` (singular) fanns före körningen med nodval - behåll den.
+	let requested: string[] = [];
+	if (nodes && nodes.length > 0) {
+		requested = nodes;
+	} else if (node) {
+		requested = [node];
+	}
+
+	if (requested.length === 0) {
 		return undefined;
 	}
 
-	const known = new Set<string>(TALOS_NODES.map((node) => node.id));
-	const unknown = nodeIds.filter((nodeId) => !known.has(nodeId));
+	const known = new Set<string>(TALOS_NODES.map((candidate) => candidate.id));
+	const unknown = requested.filter((nodeId) => !known.has(nodeId));
 
 	if (unknown.length > 0) {
 		throw createError({
@@ -74,7 +87,7 @@ function parseNodeIds(nodeIds: string[] | undefined): string[] | undefined {
 		});
 	}
 
-	return nodeIds;
+	return requested;
 }
 
 export default eventHandler(async (event) => {
@@ -100,7 +113,7 @@ export default eventHandler(async (event) => {
 			const target = parseVersion(version);
 			const run = await startTalosUpgrade({
 				version: target,
-				nodeIds: parseNodeIds(nodes),
+				nodeIds: parseNodeIds(nodes, node),
 			});
 
 			return {
@@ -139,7 +152,10 @@ export default eventHandler(async (event) => {
 			};
 		}
 
-		case "rollback-talos": {
+		case "rollback-talos":
+		case "revert-talos": {
+			// `revert-talos` fanns före körningen med nodval; samma sak nu,
+			// men en nod i taget och bara med frisk etcd.
 			if (!node) {
 				throw createError({
 					statusCode: 400,

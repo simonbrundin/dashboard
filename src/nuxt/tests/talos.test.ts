@@ -9,7 +9,13 @@ import {
 import { machineCounters } from '../server/utils/talosGrpc.ts'
 import { parseEtcdStatus } from '../server/utils/talosEtcd.ts'
 import { parseRole } from '../server/utils/talosIdentity.ts'
-import { talosctlArgs, TALOS_ENDPOINTS, TALOS_NODES, talosNodeIp } from '../server/utils/talos.ts'
+import {
+  talosctlArgs,
+  TALOS_ENDPOINTS,
+  TALOS_NODES,
+  talosInstallerImage,
+  talosNodeIp
+} from '../server/utils/talos.ts'
 
 const MEMBER_YAML = `node: 10.10.10.11
 metadata:
@@ -201,4 +207,17 @@ test('rollen plockas ut ur certifikatets subject', () => {
   assert.equal(parseRole('O=os:admin'), 'os:admin')
   assert.equal(parseRole('CN=admin,O=os:operator'), 'os:operator')
   assert.equal(parseRole('CN=admin'), '')
+})
+
+test('varje nod får sin egen installationsbild - aldrig en gemensam schematic', () => {
+  const images = TALOS_NODES.map((node) => talosInstallerImage(node.id))
+
+  // Fyra plattformar i klustret: RPi4, Rock4C+, Rock4SE och Mac mini (amd64).
+  assert.equal(new Set(images).size, 4)
+  assert.ok(
+    talosInstallerImage('controlplane-1')?.endsWith(
+      'ee21ef4a5ef808a9b7484cc0dda0f25075021691c8c09a276591eedb638ea1f9'
+    )
+  )
+  assert.equal(talosInstallerImage('finns-inte'), undefined)
 })

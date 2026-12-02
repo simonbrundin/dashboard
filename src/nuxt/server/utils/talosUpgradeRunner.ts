@@ -11,6 +11,7 @@ import {
 	parseServerTag,
 	runTalosctl,
 	spawnTalosctl,
+	talosInstallerImage,
 	talosNodeIp,
 } from "./talos";
 import { getTalosMembers } from "./talosMembers";
@@ -763,10 +764,22 @@ export async function startTalosUpgrade(input: {
 		}
 
 		const steps = buildUpgradePlan(planNodes, target);
+		const usedTableFallback: string[] = [];
+
 		for (const step of steps) {
 			const parts = installerImageParts(images.get(step.ip) ?? "");
 			if (parts) {
 				step.image = parts.repo;
+				continue;
+			}
+
+			// Reservkälla: nodtabellen i utils/talos. Maskinconfigen är facit för
+			// just den noden, men ett strulande svar ska inte stoppa en
+			// uppgradering som operatören redan har startat.
+			const fallback = talosInstallerImage(step.nodeId);
+			if (fallback) {
+				step.image = fallback;
+				usedTableFallback.push(step.nodeId);
 			}
 		}
 
@@ -776,6 +789,14 @@ export async function startTalosUpgrade(input: {
 			"info",
 			`Uppgradering till v${target} startad - ${steps.length} noder, en i taget`,
 		);
+
+		if (usedTableFallback.length > 0) {
+			logEntry(
+				run,
+				"warn",
+				`Kunde inte läsa maskinconfigen för ${usedTableFallback.join(", ")} - använder schemat i nodtabellen`,
+			);
+		}
 
 		activeRunId = run.id;
 		await persist(run);
