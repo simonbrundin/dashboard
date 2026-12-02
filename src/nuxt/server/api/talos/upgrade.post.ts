@@ -1,7 +1,7 @@
 import {
 	runTalosctl,
-	TALOS_ENDPOINTS,
-	TALOS_INSTALLER_IMAGE,
+	TALOS_NODES,
+	talosInstallerImage,
 } from "../../utils/talos";
 import { readTalosIdentity } from "../../utils/talosIdentity";
 
@@ -15,6 +15,18 @@ import { readTalosIdentity } from "../../utils/talosIdentity";
 
 /** Versionsformatet som accepteras, t.ex. "v1.14.1" eller "1.35.0". */
 const VERSION_PATTERN = /^v?\d+\.\d+\.\d+$/;
+
+/** En nod som ska uppgraderas: id (för schematic) och IP (för talosctl). */
+interface Target {
+	id: string;
+	ip: string;
+}
+
+/** Hur länge vi väntar på att en nod ska komma tillbaka efter omstarten. */
+const NODE_RETURN_TIMEOUT_MS = 10 * 60 * 1000;
+/** Hur länge vi väntar på att API:t ska försvinna (dvs. att omstarten startat). */
+const REBOOT_START_TIMEOUT_MS = 3 * 60 * 1000;
+const POLL_INTERVAL_MS = 15 * 1000;
 
 /** Krasstrycker om dashboardets Talos-identitet inte har Admin-rollen. */
 function requireAdmin(): void {
@@ -49,9 +61,134 @@ function parseVersion(version: string | undefined): string {
 	return candidate.startsWith("v") ? candidate : `v${candidate}`;
 }
 
+function sleep(ms: number): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Noderna som ska uppgraderas: en angiven nod, annars alla controlplanes.
+ *
+ * Controlplanes måste uppgraderas en i taget - annars tappar etcd quorum.
+ * 2026-12-02 uppgraderades alla tre parallellt och en av dem kom aldrig
+ * tillbaka, vilket lämnade klustret utan fungerande Flux i timmar.
+ */
+function resolveTargets(nodeName?: string): Target[] {
+	if (nodeName) {
+		const target = TALOS_NODES.find((node) => node.id === nodeName);
+
+		if (!target) {
+			throw createError({
+				statusCode: 400,
+				message: `Okänd nod: ${nodeName}`,
+			});
+		}
+
+		return [{ id: target.id, ip: target.ip }];
+	}
+
+	return TALOS_NODES.filter(
+		(node) => node.machineType === "controlplane",
+	).map((node) => ({ id: node.id, ip: node.ip }));
+}
+
+/** Talos-versionen noden svarar med, eller undefined om den inte svarar. */
+async function serverVersion(ip: string): Promise<string | undefined> {
+	const { stdout, success } = await runTalosctl(["version"], ip);
+
+	if (!success) return undefined;
+
+	const match = stdout.match(/Server:[\s\S]*?Tag:\s+v?([\d.]+)/);
+
+	return match?.[1];
+}
+
+/** Väntar tills API:t slutar svara (omstarten har börjat). */
+async function waitForApiDown(ip: string): Promise<void> {
+	const deadline = Date.now() + REBOOT_START_TIMEOUT_MS;
+
+	while (Date.now() < deadline) {
+		if ((await serverVersion(ip)) === undefined) return;
+
+		await sleep(POLL_INTERVAL_MS);
+	}
+}
+
+/** Väntar tills noden svarar med förväntad version igen. */
+async function waitForVersion(
+	ip: string,
+	expected: string,
+): Promise<boolean> {
+	const deadline = Date.now() + NODE_RETURN_TIMEOUT_MS;
+
+	while (Date.now() < deadline) {
+		if ((await serverVersion(ip)) === expected) return true;
+
+		await sleep(POLL_INTERVAL_MS);
+	}
+
+	return false;
+}
+
+/** Väntar tills noden svarar igen, oavsett version (används efter rollback). */
+async function waitForApiUp(ip: string): Promise<boolean> {
+	const deadline = Date.now() + NODE_RETURN_TIMEOUT_MS;
+
+	while (Date.now() < deadline) {
+		if ((await serverVersion(ip)) !== undefined) return true;
+
+		await sleep(POLL_INTERVAL_MS);
+	}
+
+	return false;
+}
+
+/**
+ * Kör en livscykeloperation på noderna en i taget och väntar in varje nod.
+ *
+ * `expectedVersion` är versionen noden ska svara med efteråt. Är den
+ * undefined (rollback) räcker det att API:t svarar igen.
+ */
+async function runSequentially(
+	targets: Target[],
+	argsFor: (target: Target) => string[],
+	expectedVersion?: string,
+): Promise<void> {
+	for (const target of targets) {
+		const { success, stderr } = await runTalosctl(argsFor(target), target.ip);
+
+		if (!success) {
+			throw createError({
+				statusCode: 500,
+				message: `${target.id}: ${stderr.trim()}`,
+			});
+		}
+
+		// Först vänta på att API:t försvinner, sedan på att noden är tillbaka.
+		// Annars kan nästa nod uppgraderas medan den här fortfarande startar om,
+		// och då är vi tillbaka i parallell uppgradering av etcd-medlemmar.
+		await waitForApiDown(target.ip);
+
+		const back =
+			expectedVersion === undefined
+				? await waitForApiUp(target.ip)
+				: await waitForVersion(target.ip, expectedVersion);
+
+		if (!back) {
+			throw createError({
+				statusCode: 500,
+				message: `${target.id} svarar inte efter omstarten - avbryter resten av uppgraderingen`,
+			});
+		}
+	}
+}
+
 export default eventHandler(async (event) => {
-	const body = await readBody<{ action?: string; version?: string }>(event);
-	const { action, version } = body;
+	const body = await readBody<{
+		action?: string;
+		version?: string;
+		node?: string;
+	}>(event);
+	const { action, version, node } = body;
 
 	if (!action) {
 		throw createError({
@@ -65,29 +202,33 @@ export default eventHandler(async (event) => {
 	switch (action) {
 		case "upgrade-talos": {
 			const target = parseVersion(version);
+			const targets = resolveTargets(node);
 
-			// `--wait=false` - annars skulle HTTP-anropet blocka i upp till
-			// 30 minuter.
-			const result = await runTalosctl(
-				[
+			for (const candidate of targets) {
+				if (!talosInstallerImage(candidate.id)) {
+					throw createError({
+						statusCode: 500,
+						message: `Noden ${candidate.id} saknar schematic i nodtabellen`,
+					});
+				}
+			}
+
+			// En nod i taget, med varje nods egen schematic. `--wait=false`
+			// lämnar över väntan till runSequentially.
+			await runSequentially(
+				targets,
+				(candidate) => [
 					"upgrade",
 					"--image",
-					`${TALOS_INSTALLER_IMAGE}:${target}`,
+					`${talosInstallerImage(candidate.id)}:${target}`,
 					"--wait=false",
 				],
-				TALOS_ENDPOINTS.join(","),
+				target.replace(/^v/, ""),
 			);
-
-			if (!result.success) {
-				throw createError({
-					statusCode: 500,
-					message: `Talos-uppgradering till ${target} misslyckades: ${result.stderr.trim()}`,
-				});
-			}
 
 			return {
 				success: true,
-				message: `Talos-uppgradering till ${target} påbörjad`,
+				message: `Talos-uppgradering till ${target} klar på ${targets.map((candidate) => candidate.id).join(", ")}`,
 				action,
 			};
 		}
@@ -116,21 +257,14 @@ export default eventHandler(async (event) => {
 		}
 
 		case "revert-talos": {
-			const result = await runTalosctl(
-				["rollback"],
-				TALOS_ENDPOINTS.join(","),
-			);
+			// Rollback startar också om noderna - samma sekventiella körning.
+			const targets = resolveTargets(node);
 
-			if (!result.success) {
-				throw createError({
-					statusCode: 500,
-					message: `Återställning misslyckades: ${result.stderr.trim()}`,
-				});
-			}
+			await runSequentially(targets, () => ["rollback"]);
 
 			return {
 				success: true,
-				message: "Återställning till föregående version påbörjad",
+				message: `Återställning klar på ${targets.map((candidate) => candidate.id).join(", ")}`,
 				action,
 			};
 		}
