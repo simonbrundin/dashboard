@@ -11,7 +11,8 @@ import {
   parseKubernetesNodes,
   parseRunningSchematics,
   parseTalosVersion,
-  reconcileRun
+  reconcileRun,
+  shortenDetail
 } from '../server/utils/talosUpgradePlan.ts'
 import {
   nextStepIndex,
@@ -297,6 +298,19 @@ test('etcd-statusrader med fel markeras som ohälsosamma', () => {
 
   assert.equal(rows[0]?.healthy, false)
   assert.equal(rows[0]?.errors, 'context deadline exceeded')
+})
+
+test('långa felmeddelanden kortas men behåller början och slutet', () => {
+  const evictions = Array.from({ length: 40 }, (_, index) => `error when evicting pods/"instance-manager-${index}"`).join(' | ')
+  const detail = `${evictions} | context deadline exceeded`
+
+  const shortened = shortenDetail(detail)
+
+  assert.ok(shortened.length <= 400, `blev ${shortened.length} tecken`)
+  assert.match(shortened, /^error when evicting pods/)
+  assert.match(shortened, /context deadline exceeded$/)
+  assert.equal(shortenDetail('kort fel'), 'kort fel')
+  assert.equal(shortenDetail('  radbrytning\n  här  '), 'radbrytning här')
 })
 
 test('Kubernetes-noder tolkas med Ready, version och cordon', () => {
