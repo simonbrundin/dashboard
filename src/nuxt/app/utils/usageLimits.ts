@@ -241,8 +241,8 @@ export function formatTokenLimit(value: number): string {
  * read as a daily one.
  */
 export interface UsageLimitRow {
-  /** The period the limit covers. */
-  period: 'tim' | 'dag' | 'månad' | 'plan'
+  /** The period the limit covers. 'gräns' är den syntetiska raden för ej publicerade gränser. */
+  period: 'tim' | 'dag' | 'månad' | 'plan' | 'gräns'
   /** The limit in words. */
   text: string
   /** True when the limit is not quantified. */

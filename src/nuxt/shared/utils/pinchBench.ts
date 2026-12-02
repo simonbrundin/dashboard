@@ -199,9 +199,10 @@ export function isFullySolved(task: PinchBenchTask): boolean {
  * and the pass rate describe the same runs.
  */
 export function measureRuns(runs: PinchBenchRun[]): PinchBenchMeasurement | null {
-  if (runs.length === 0) return null
+  const [firstRun] = runs
+  if (!firstRun) return null
 
-  const model = runs[0].model
+  const model = firstRun.model
   let tasksAttempted = 0
   let tasksSolved = 0
   let scoreSum = 0
@@ -234,7 +235,7 @@ export function measureRuns(runs: PinchBenchRun[]): PinchBenchMeasurement | null
   return {
     model,
     label: pinchModelLabel(model),
-    provider: runs[0].provider ?? null,
+    provider: firstRun.provider ?? null,
     runs: runs.length,
     tasksAttempted,
     tasksSolved,
@@ -323,7 +324,8 @@ function tokenize(input: string): string[] {
  */
 export function normalizeModelKey(input: string, keepQualifiers: boolean = false): string {
   let tokens = tokenize(input)
-  if (tokens.length > 0 && PROVIDER_TOKENS.has(tokens[0])) tokens = tokens.slice(1)
+  const [firstToken] = tokens
+  if (firstToken !== undefined && PROVIDER_TOKENS.has(firstToken)) tokens = tokens.slice(1)
   if (!keepQualifiers) tokens = tokens.filter(token => !QUALIFIER_TOKENS.has(token))
   return tokens.join('')
 }
@@ -368,12 +370,18 @@ export function matchPinchModel(
   const exact = candidates.filter(
     candidate => normalizeModelKey(candidate.slug, true) === normalizeModelKey(modelId, true)
   )
-  if (exact.length === 1) return { slug: exact[0].slug, matchType: 'normalized' }
+  if (exact.length === 1) {
+    const [only] = exact
+    if (only) return { slug: only.slug, matchType: 'normalized' }
+  }
 
   const normalized = candidates.filter(
     candidate => normalizeModelKey(candidate.slug) === normalizeModelKey(modelId)
   )
-  if (normalized.length === 1) return { slug: normalized[0].slug, matchType: 'normalized' }
+  if (normalized.length === 1) {
+    const [only] = normalized
+    if (only) return { slug: only.slug, matchType: 'normalized' }
+  }
 
   return null
 }

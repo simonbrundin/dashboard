@@ -7,7 +7,7 @@ import type { AgentBenchmarkId } from '~/utils/agentBenchmarks'
  * describe two different runs.
  */
 export function useAgentBenchmarkId() {
-  return useState<AgentBenchmarkId | null>('models-agent-benchmark-id', () => null)
+  return useState<AgentBenchmarkId | undefined>('models-agent-benchmark-id', () => undefined)
 }
 
 /**

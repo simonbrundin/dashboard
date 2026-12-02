@@ -279,7 +279,6 @@ export const USAGE_LIMIT_PROFILES: UsageLimitProfile[] = [
   {
     provider: 'Alibaba',
     slugPrefixes: ['qwen3-8-max', 'qwen4-max', 'qwen3-8-flash', 'qwen-flash'],
-    tiers: [{ tier: 'Singapore', rpm: 600, tpm: 5000000 }],
     notPublished: true,
     notPublishedReason:
       'Dessa modeller använder dynamisk rate limiting: TPM-gränsen justeras efter månadsspenderad nivå och kan därför inte redovisas som en fast siffra.',

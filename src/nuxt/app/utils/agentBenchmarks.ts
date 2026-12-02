@@ -129,7 +129,7 @@ export function getAgentBenchmark(id: AgentBenchmarkId): AgentBenchmark {
  * two would put a score and a cost from two different sources on one row.
  */
 export function modelsForBenchmark(
-  benchmarkId: AgentBenchmarkId | null,
+  benchmarkId: AgentBenchmarkId | null | undefined,
   catalog: ModelData[],
   pinchBench: ModelData[]
 ): ModelData[] {

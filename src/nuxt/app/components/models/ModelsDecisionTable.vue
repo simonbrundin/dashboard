@@ -44,7 +44,7 @@ const activeModels = computed<ModelData[]>(() =>
 
 watch(availableBenchmarks, (list) => {
   if (!list.some(benchmark => benchmark.id === benchmarkId.value)) {
-    benchmarkId.value = list[0]?.id ?? null
+    benchmarkId.value = list[0]?.id ?? undefined
   }
 }, { immediate: true })
 
@@ -135,7 +135,7 @@ const rows = computed<DecisionRow[]>(() => {
 
   return result.sort((a, b) => {
     // Rows without a published cost go last, best score first.
-    if (a.costPerTask === null && b.costPerTask === null) return b.score - a.score
+    if (a.costPerTask === null && b.costPerTask === null) return (b.score ?? 0) - (a.score ?? 0)
     if (a.costPerTask === null) return 1
     if (b.costPerTask === null) return -1
     return a.costPerTask - b.costPerTask
@@ -199,7 +199,7 @@ const isPassRate = computed(() => benchmark.value?.isPassRate ?? false)
         <div class="flex items-center gap-3">
           <USelect
             v-model="benchmarkId"
-            :items="availableBenchmarks.map(b => ({ value: b.id, label: b.label }))"
+            :items="availableBenchmarks.map(b => ({ value: b.id ?? undefined, label: b.label }))"
             size="sm"
             class="w-52"
           />

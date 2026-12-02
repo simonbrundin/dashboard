@@ -76,7 +76,7 @@ watch(activeModels, models => {
 
 watch(availableBenchmarks, (list) => {
   if (!list.some(benchmark => benchmark.id === benchmarkId.value)) {
-    benchmarkId.value = list[0]?.id ?? null
+    benchmarkId.value = list[0]?.id ?? undefined
   }
 }, { immediate: true })
 
@@ -364,7 +364,7 @@ const frontierOptions = computed(() =>
 
     <!-- The alternative without a subscription -->
     <div
-      v-if="result.bestWithoutPlan && result.bestWithoutPlan !== result.best && result.best.kind === 'plan'"
+      v-if="result.best && result.bestWithoutPlan && result.bestWithoutPlan !== result.best && result.best.kind === 'plan'"
       class="rounded-lg border border-border bg-muted/40 p-4 mt-3"
     >
       <p class="text-sm">
