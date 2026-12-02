@@ -27,13 +27,38 @@ const upgradeMessage = ref('')
 const showConfirmTalos = ref(false)
 const showConfirmK8s = ref(false)
 
-// Versionerna kommer från API:et - listan är densamma som i API-svaret.
+// Versionerna kommer från API:et, som hämtar dem dynamiskt (image factory
+// respektive dl.k8s.io). USelect läser `label` och `value` ur objekten som
+// default (label-key="label", value-key="value"), så v-modellen håller en
+// versionssträng. Senaste och körande version markeras i etiketten.
+type VersionItem = { label: string, value: string }
+
+function versionItems(available: string[], latest?: string, current?: string): VersionItem[] {
+  return available.map((version) => {
+    const marks: string[] = []
+    if (latest && version === latest) marks.push('latest')
+    if (current && version === current) marks.push('current')
+    return {
+      label: `v${version}${marks.length > 0 ? ` (${marks.join(', ')})` : ''}`,
+      value: `v${version}`,
+    }
+  })
+}
+
 const talosVersions = computed(() =>
-  (upgradeStatus.value?.talos?.available || []).map(v => `v${v}`),
+  versionItems(
+    upgradeStatus.value?.talos?.available || [],
+    upgradeStatus.value?.talos?.latest,
+    upgradeStatus.value?.talos?.current,
+  ),
 )
 
 const k8sVersions = computed(() =>
-  (upgradeStatus.value?.kubernetes?.available || []).map(v => `v${v}`),
+  versionItems(
+    upgradeStatus.value?.kubernetes?.available || [],
+    upgradeStatus.value?.kubernetes?.latest,
+    upgradeStatus.value?.kubernetes?.current,
+  ),
 )
 
 const allNodes = computed(() => data.value?.nodes || [])

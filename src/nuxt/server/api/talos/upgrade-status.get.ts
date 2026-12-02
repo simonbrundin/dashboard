@@ -1,6 +1,6 @@
 import { runTalosctl } from "../../utils/talos";
 import { kubectlJson } from "../../utils/kubectl";
-import { TALOS_KNOWN_VERSIONS } from "#shared/utils/talosVersions";
+import { getKubernetesVersions, getTalosVersions } from "../../utils/versionFeed";
 import type { UpgradeStatusResponse } from "#shared/types/talos";
 
 export default eventHandler(async (): Promise<UpgradeStatusResponse> => {
@@ -12,10 +12,6 @@ export default eventHandler(async (): Promise<UpgradeStatusResponse> => {
 	if (serverMatch?.[1]) {
 		currentTalosVersion = serverMatch[1];
 	}
-
-	const latestTalosVersion = TALOS_KNOWN_VERSIONS[0] ?? "unknown";
-	const talosUpgradeAvailable =
-		currentTalosVersion !== latestTalosVersion && currentTalosVersion !== "unknown";
 
 	// Aktuell Kubernetes-version.
 	let currentK8sVersion = "unknown";
@@ -30,17 +26,29 @@ export default eventHandler(async (): Promise<UpgradeStatusResponse> => {
 		k8sReady = true;
 	}
 
+	// Listorna hämtas dynamiskt (se utils/versionFeed). `latestVersion` är den
+	// senaste stabila versionen och används av TalosUpgradeStatus.vue som
+	// målversion för en-klicksuppgraderingen, så den måste vara en ren
+	// versionssträng utan "v".
+	const [talosVersions, k8sVersions] = await Promise.all([
+		getTalosVersions(currentTalosVersion),
+		getKubernetesVersions(currentK8sVersion),
+	]);
+
+	const talosUpgradeAvailable =
+		talosVersions.latest !== currentTalosVersion && currentTalosVersion !== "unknown";
+
 	return {
 		talos: {
 			currentVersion: currentTalosVersion,
-			latestVersion: latestTalosVersion,
+			latestVersion: talosVersions.latest,
 			canUpgrade: talosUpgradeAvailable,
 			upgradeAvailable: talosUpgradeAvailable,
-			available: TALOS_KNOWN_VERSIONS,
+			available: talosVersions.available,
 		},
 		kubernetes: {
 			currentVersion: currentK8sVersion,
-			latestVersion: currentK8sVersion,
+			latestVersion: k8sVersions.latest,
 			ready: k8sReady,
 		},
 		clusterReady: k8sReady,

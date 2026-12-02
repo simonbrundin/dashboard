@@ -1,10 +1,7 @@
 import { runTalosctl } from "../../utils/talos";
 import { kubectlJson } from "../../utils/kubectl";
-import {
-	KUBERNETES_KNOWN_VERSIONS,
-	TALOS_KNOWN_VERSIONS,
-} from "#shared/utils/talosVersions";
-import type { VersionInfo, VersionsResponse } from "#shared/types/talos";
+import { getKubernetesVersions, getTalosVersions } from "../../utils/versionFeed";
+import type { VersionsResponse } from "#shared/types/talos";
 
 export default eventHandler(async (): Promise<VersionsResponse> => {
 	// Aktuell Talos-version.
@@ -15,10 +12,6 @@ export default eventHandler(async (): Promise<VersionsResponse> => {
 	if (serverMatch?.[1]) {
 		currentTalosVersion = serverMatch[1];
 	}
-
-	const latestTalosVersion = TALOS_KNOWN_VERSIONS[0] ?? "unknown";
-	const talosUpgradeAvailable =
-		currentTalosVersion !== latestTalosVersion && currentTalosVersion !== "unknown";
 
 	// Aktuell Kubernetes-version.
 	const k8sVersion = await kubectlJson<{
@@ -31,20 +24,28 @@ export default eventHandler(async (): Promise<VersionsResponse> => {
 	);
 	const currentK8sVersion = detectedK8sVersion ?? "unknown";
 
-	const talos: VersionInfo = {
-		current: currentTalosVersion,
-		latest: latestTalosVersion,
-		canUpgrade: talosUpgradeAvailable,
-		upgradeAvailable: talosUpgradeAvailable,
-		available: TALOS_KNOWN_VERSIONS,
-	};
+	// Listorna hämtas från image factory respektive dl.k8s.io och cachas en
+	// timme. Fallbacken är de hårdkodade listorna i shared/utils/talosVersions.
+	const [talosVersions, k8sVersions] = await Promise.all([
+		getTalosVersions(currentTalosVersion),
+		getKubernetesVersions(currentK8sVersion),
+	]);
+
+	const talosUpgradeAvailable =
+		talosVersions.latest !== currentTalosVersion && currentTalosVersion !== "unknown";
 
 	return {
-		talos,
+		talos: {
+			current: currentTalosVersion,
+			latest: talosVersions.latest,
+			canUpgrade: talosUpgradeAvailable,
+			upgradeAvailable: talosUpgradeAvailable,
+			available: talosVersions.available,
+		},
 		kubernetes: {
 			current: currentK8sVersion,
-			latest: currentK8sVersion,
-			available: KUBERNETES_KNOWN_VERSIONS,
+			latest: k8sVersions.latest,
+			available: k8sVersions.available,
 		},
 	};
 });
