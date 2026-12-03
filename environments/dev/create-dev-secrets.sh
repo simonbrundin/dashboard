@@ -27,8 +27,12 @@ fi
 kubectl "${context_args[@]}" create namespace "$NAMESPACE" \
     --dry-run=client -o yaml | kubectl "${context_args[@]}" apply -f - >/dev/null
 
+# Saknad nyckel är inget fel - anropande kod varnar och hoppar över. Utan
+# `|| true` dör skriptet här i stället, eftersom `set -e` och pipefail gör att
+# grep:s "hittade inget" blir skriptets exit-kod.
 read_env() {
-    grep -E "^$1=" "$ENV_FILE" | head -1 | cut -d= -f2- | tr -d '"'"'"''
+    grep -E "^$1=" "$ENV_FILE" 2>/dev/null | head -1 | cut -d= -f2- \
+        | tr -d '"'"'"'' || true
 }
 
 # ---------------------------------------------------------------------
@@ -89,8 +93,9 @@ fi
 if ! kubectl --context admin@cluster1 version >/dev/null 2>&1; then
     echo "varning: prod-klustret (admin@cluster1) är inte nåbart - /delivery och /talos ser ingen produktionsdata"
 else
+    # Samma sak här: misslyckas det ska raden nedan varna, inte skriptet dö.
     token="$(kubectl --context admin@cluster1 create token dashboard \
-        --namespace dashboard --duration 8760h 2>/dev/null)"
+        --namespace dashboard --duration 8760h 2>/dev/null)" || true
 
     if [ -z "$token" ]; then
         echo "varning: kunde inte skapa token för dashboard-SA - /delivery ser ingen produktionsdata"
