@@ -24,25 +24,35 @@ export interface DiskById {
 	kind: "ata" | "nvme" | "usb" | "wwn" | "uuid" | "path" | "diskseq" | "other";
 }
 
-/** En fysisk disk som Talos ser. */
-export interface PhysicalDisk {
+/**
+ * Det Talos vet om en disk, utan några avledningar.
+ *
+ * Hålls skilt från `PhysicalDisk` med flit: fälten här är vad hårdvaran
+ * rapporterar, och `rotational` är en av dem som inte går att lita på bakom en
+ * USB-brygga.
+ */
+export interface TalosPhysicalDisk {
 	/** Enhetsnamn, t.ex. `sda`. */
 	device: string;
 	sizeBytes: number;
 	prettySize: string;
 	model: string;
 	serial: string;
-	/** true = roterande (HDD), false = SSD/NVMe. */
+	/** Vad enheten påstår. Opålitlig för USB: bryggan säger true även för SSD. */
 	rotational: boolean;
-	/** `usb`, `sata`, `nvme`, `mmc` eller tomt. */
+	/** `usb`, `sata`, `nvme`, `mmc`, `iscsi` eller tomt. */
 	transport: string;
 	byId: DiskById[];
 	/**
-	 * Aliaset som `UserVolumeConfig` bör matcha: diskens `ata-`-alias om det
-	 * finns, annars `usb-`. `null` när disken saknar by-id helt.
+	 * Aliaset som `UserVolumeConfig` bör matcha: diskens `ata-`/`nvme-`-alias om
+	 * det finns, annars `usb-`. `null` när disken saknar by-id helt.
 	 */
 	recommendedById: string | null;
-	/** Talos-volymen disken är monterad som, t.ex. `ssd-1`. */
+}
+
+/** En fysisk disk som Talos ser, berikad med montering, Longhorn-status och typ. */
+export interface PhysicalDisk extends TalosPhysicalDisk {
+	/** Talos-volymen disken är monterad som, t.ex. `ssd-1`. Null för systemdisken. */
 	mountedAs: string | null;
 	mountPoint: string | null;
 	filesystem: string | null;
@@ -51,11 +61,42 @@ export interface PhysicalDisk {
 	usagePercent: number | null;
 	/** Longhorn-diskpostens namn, om disken är registrerad där. */
 	longhornDisk: string | null;
+	/** Partitionen som bär `/var` - alltså systemdisken. */
+	systemDisk: boolean;
+	/**
+	 * Verklig disktyp.
+	 *
+	 * Talos `rotational` går inte att lita på bakom en USB-brygga: bryggan
+	 * rapporterar `rotational: true` även för SSD:er (sju av åtta USB-diskar i
+	 * klustret). Därför vägs tre källor in, i den här ordningen: Longhorns
+	 * tagg, diskens eget modellnamn i `ata-`/`nvme-`-aliaset, och sist
+	 * `rotational` - men bara när transporten inte är USB.
+	 */
+	diskType: DiskType;
+	/** Vilken källa `diskType` kommer från, så vyn kan skilja fakta från gissning. */
+	diskTypeSource: DiskTypeSource;
+	/**
+	 * `rotational` säger roterande men typen är SSD/flash. Nästan alltid
+	 * USB-bryggan som ljuger - värt att visa, inte att lita på.
+	 */
+	rotationalDisagrees: boolean;
 	/**
 	 * Disken ser ut att kunna användas men är inte monterad som någon volym -
 	 * alltså en kandidat för "lägg till disk".
 	 */
 	unconfigured: boolean;
+}
+
+/** Verklig disktyp, oberoende av vad bryggan påstår. */
+export type DiskType = "ssd" | "hdd" | "flash" | "unknown";
+
+/** Varifrån typen kommer. `unknown` = kunde inte avgöras. */
+export type DiskTypeSource = "longhorn-tag" | "model" | "rotational" | "unknown";
+
+/** Resultatet av typavledningen. */
+export interface DiskTypeInfo {
+	kind: DiskType;
+	source: DiskTypeSource;
 }
 
 /** En Longhorn-diskpost på en nod. */

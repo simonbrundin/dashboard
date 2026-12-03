@@ -1,6 +1,11 @@
 import YAML from "yaml";
 import { runTalosctl } from "./talos";
-import type { DiskById, PhysicalDisk } from "#shared/types/disks";
+import type {
+	DiskById,
+	DiskType,
+	DiskTypeInfo,
+	TalosPhysicalDisk,
+} from "#shared/types/disks";
 
 /**
  * Fysiska diskar och monteringar, lästa ur Talos COSI-resurser.
@@ -79,15 +84,23 @@ export function parseCosiResources(output: string): CosiResource[] {
 	}
 }
 
-/** Klassar ett by-id-alias så att vyn kan varna för brygg-id:n. */
+/**
+ * Klassar ett by-id-alias så att vyn kan varna för brygg-id:n.
+ *
+ * Tar emot både hela sökvägen (`/dev/disk/by-id/ata-...`) och det korta namnet
+ * (`ata-...`). COSI-symlinkarna är fullständiga sökvägar, och att bara matcha
+ * det korta namnet gjorde att varje alias klassades som `other` och att inget
+ * förslag på selektor gavs.
+ */
 export function byIdKind(alias: string): DiskById["kind"] {
-	if (alias.startsWith("ata-")) return "ata";
-	if (alias.startsWith("nvme-")) return "nvme";
-	if (alias.startsWith("usb-")) return "usb";
-	if (alias.startsWith("wwn-")) return "wwn";
-	if (alias.startsWith("uuid-")) return "uuid";
-	if (alias.startsWith("diskseq-")) return "diskseq";
-	if (alias.startsWith("virtio-") || alias.startsWith("scsi-")) return "path";
+	const name = alias.replace(/^.*\/by-id\//, "");
+	if (name.startsWith("ata-")) return "ata";
+	if (name.startsWith("nvme-")) return "nvme";
+	if (name.startsWith("usb-")) return "usb";
+	if (name.startsWith("wwn-")) return "wwn";
+	if (name.startsWith("uuid-")) return "uuid";
+	if (name.startsWith("diskseq-")) return "diskseq";
+	if (name.startsWith("virtio-") || name.startsWith("scsi-")) return "path";
 	return "other";
 }
 
@@ -117,23 +130,34 @@ export function pickSelectorAlias(byId: readonly DiskById[]): string | null {
  */
 export const MIN_DISK_BYTES = 8 * 1024 ** 3;
 
-/** En disk som är värd att visa: riktig blockenhet, inte loop/cdrom/readonly/för liten. */
+/**
+ * En disk som är värd att visa.
+ *
+ * Longhorn publicerar varje volym som en iSCSI-target, och de dyker upp som
+ * lokala blockenheter på noden (`VIRTUAL-DISK`, transport `iscsi`). De är
+ * volymer, inte diskar - utan filtret erbjöds de som "okonfigurerade diskar"
+ * att lägga till.
+ */
 export function isRealDisk(id: string, spec: Record<string, unknown>): boolean {
 	if (!id || id.startsWith("loop")) return false;
 	if (boolField(spec, "cdrom")) return false;
 	if (boolField(spec, "readonly")) return false;
+	if (stringField(spec, "transport") === "iscsi") return false;
+	if (stringField(spec, "model").trim().toUpperCase() === "VIRTUAL-DISK") {
+		return false;
+	}
 	return numberField(spec, "size") >= MIN_DISK_BYTES;
 }
 
 /** Fysiska diskar per nod. */
 export async function physicalDisksByNode(
 	nodeIps: readonly string[],
-): Promise<Map<string, PhysicalDisk[]>> {
+): Promise<Map<string, TalosPhysicalDisk[]>> {
 	const { stdout } = await runTalosctl(
 		["get", "disks", "-o", "yaml"],
 		nodeIps.join(","),
 	);
-	const byNode = new Map<string, PhysicalDisk[]>();
+	const byNode = new Map<string, TalosPhysicalDisk[]>();
 
 	for (const resource of parseCosiResources(stdout)) {
 		if (!isRealDisk(resource.id, resource.spec)) {
@@ -147,7 +171,7 @@ export async function physicalDisksByNode(
 			.filter((link) => link.startsWith("/dev/disk/by-id/"))
 			.map((link) => ({ path: link, kind: byIdKind(link) }));
 
-		const disk: PhysicalDisk = {
+		const disk: TalosPhysicalDisk = {
 			device: resource.id,
 			sizeBytes: numberField(resource.spec, "size"),
 			prettySize: stringField(resource.spec, "pretty_size"),
@@ -157,13 +181,6 @@ export async function physicalDisksByNode(
 			transport: stringField(resource.spec, "transport"),
 			byId,
 			recommendedById: pickSelectorAlias(byId),
-			mountedAs: null,
-			mountPoint: null,
-			filesystem: null,
-			availableGb: null,
-			usagePercent: null,
-			longhornDisk: null,
-			unconfigured: false,
 		};
 
 		byNode.set(resource.node, [...(byNode.get(resource.node) ?? []), disk]);
@@ -187,7 +204,7 @@ export async function cosiMountsByNode(
 			id: resource.id,
 			source: stringField(resource.spec, "source"),
 			target: stringField(resource.spec, "target"),
-			filesystem: stringField(resource.spec, "filesystem"),
+			filesystem: stringField(resource.spec, "filesystemType"),
 		};
 		byNode.set(resource.node, [...(byNode.get(resource.node) ?? []), mount]);
 	}
@@ -249,4 +266,82 @@ export function sameDevice(device: string, source: string): boolean {
 	}
 	const suffix = source.slice(prefix.length);
 	return suffix === "" || /^(p?\d+)$/.test(suffix);
+}
+
+/**
+ * Avgör vilken sorts disk det är.
+ *
+ * `rotational` är opålitlig bakom USB-bryggor: en SATA-SSD i ett USB-enclosure
+ * rapporterar `rotational: true`, och i det här klustret gäller det sju av åtta
+ * USB-diskar. Ordningen är därför:
+ *
+ *   1. Longhorns tagg - det vi committat som sanning, om disken är registrerad.
+ *   2. Diskens eget modellnamn ur `ata-`/`nvme-`-aliaset. Bryggans modell
+ *      (`YongzhenWeiye`, `VIRTUAL-DISK`) säger inget om disken; aliaset gör det
+ *      (`ata-KINGSTON_SA400S37480G`, `ata-Intenso_SSD_Sata_III`).
+ *   3. `rotational`, men bara när transporten inte är USB.
+ */
+export function deriveDiskType(
+	disk: Pick<TalosPhysicalDisk, "model" | "rotational" | "transport" | "byId">,
+	longhornTags: readonly string[] = [],
+): DiskTypeInfo {
+	const tags = longhornTags.join(" ").toLowerCase();
+	if (/\bssd\b/.test(tags)) return { kind: "ssd", source: "longhorn-tag" };
+	if (/\bhdd\b/.test(tags)) return { kind: "hdd", source: "longhorn-tag" };
+
+	const model = [disk.model, ...disk.byId.map((entry) => entry.path)]
+		.join(" ")
+		.toLowerCase();
+
+	// USB-stickor är flashminne, varken SSD eller HDD. De ska inte användas
+	// som Longhorn-diskar alls - se docs/add-disk-to-longhorn.md.
+	if (/datatraveler|usb.?stick|flash.?drive/.test(model)) {
+		return { kind: "flash", source: "model" };
+	}
+	if (/ssd|solid.?state|nvme|sa400|emmc/.test(model)) {
+		return { kind: "ssd", source: "model" };
+	}
+	if (/\bwd\d|wd[cm]\d|my.?passport|barracuda|hdd\b/.test(model)) {
+		return { kind: "hdd", source: "model" };
+	}
+	if (disk.transport === "mmc") {
+		// eMMC/SD - flash, men det är systemdisken och används inte som volym.
+		return { kind: "flash", source: "model" };
+	}
+	if (disk.transport && disk.transport !== "usb") {
+		return { kind: disk.rotational ? "hdd" : "ssd", source: "rotational" };
+	}
+
+	return { kind: "unknown", source: "unknown" };
+}
+
+/** Sant när `rotational` påstår roterande men typen är SSD eller flash. */
+export function rotationalDisagrees(
+	disk: Pick<TalosPhysicalDisk, "rotational">,
+	type: DiskType,
+): boolean {
+	return disk.rotational === true && (type === "ssd" || type === "flash");
+}
+
+/**
+ * Longhorn-disken vars sökväg ligger under en montering.
+ *
+ * Standarddisken har sökvägen `/var/lib/longhorn/`, som är en *katalog inuti*
+ * monteringen `/var` - inte en egen monteringspunkt. Exakt jämförelse gav
+ * därför `pathExists: false` på varje nod och en falsk varning om att sökvägen
+ * saknades.
+ */
+export function longhornDiskForMount(
+	disks: Record<string, { path?: string }>,
+	mountPoint: string | null,
+): string | null {
+	if (!mountPoint) return null;
+	const target = mountPoint.replace(/\/$/, "");
+	for (const [name, spec] of Object.entries(disks)) {
+		const path = (spec.path ?? "").replace(/\/$/, "");
+		if (path === target || path.startsWith(`${target}/`)) {
+			return name;
+		}
+	}
+	return null;
 }

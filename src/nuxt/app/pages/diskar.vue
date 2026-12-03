@@ -98,14 +98,28 @@ const copied = ref<string | null>(null)
 
 function openAdd(node: DisksNode, disk: PhysicalDisk) {
   selected.value = { node, disk }
-  volumeTag.value = disk.rotational ? 'hdd' : 'ssd'
+  volumeTag.value = disk.diskType === 'hdd' ? 'hdd' : 'ssd'
   volumeName.value = suggestName(node, disk)
   copied.value = null
 }
 
+/** Etikett för varifrån typen kommer - så gissning inte ser ut som fakta. */
+const TYPE_SOURCE_LABEL: Record<string, string> = {
+  'longhorn-tag': 'enligt Longhorn-taggen',
+  model: 'enligt diskens modellnamn',
+  rotational: 'enligt rotational (ingen USB-brygga)',
+  unknown: 'kunde inte avgöras',
+}
+
+function typeColor(type: string): 'success' | 'warning' | 'neutral' {
+  if (type === 'ssd') return 'success'
+  if (type === 'flash') return 'warning'
+  return 'neutral'
+}
+
 /** Föreslår `ssd-N`/`hdd-N` utifrån vad noden redan har. */
 function suggestName(node: DisksNode, disk: PhysicalDisk): string {
-  const prefix = disk.rotational ? 'hdd' : 'ssd'
+  const prefix = disk.diskType === 'hdd' ? 'hdd' : 'ssd'
   const used = node.longhornDisks
     .map((entry) => entry.name)
     .filter((name) => name.startsWith(prefix))
@@ -355,9 +369,28 @@ variant="subtle">
                       <UBadge size="sm" color="neutral" variant="subtle">
                         {{ disk.prettySize }}
                       </UBadge>
-                      <UBadge size="sm" color="neutral" variant="subtle">
-                        {{ disk.rotational ? 'HDD' : 'SSD' }}
+                      <UBadge
+                        size="sm"
+                        :color="typeColor(disk.diskType)"
+                        variant="subtle"
+                      >
+                        {{ disk.diskType }}
                       </UBadge>
+                      <UTooltip :text="`Typ: ${TYPE_SOURCE_LABEL[disk.diskTypeSource]}`">
+                        <UIcon
+                          name="i-lucide-info"
+                          class="size-3.5 text-muted"
+                        />
+                      </UTooltip>
+                      <UTooltip
+                        v-if="disk.rotationalDisagrees"
+                        text="Talos rapporterar roterande, men disken är SSD/flash. USB-bryggan ljuger om enhetstypen - det är därför typen avleds från taggen och modellnamnet i stället."
+                      >
+                        <UIcon
+                          name="i-lucide-alert-triangle"
+                          class="size-3.5 text-warning"
+                        />
+                      </UTooltip>
                     </div>
                     <UButton
                       v-if="disk.unconfigured"
@@ -401,6 +434,15 @@ variant="subtle">
       <template #body>
         <div v-if="selected" class="space-y-4">
           <UAlert
+            v-if="selected.disk.diskType === 'flash'"
+            color="error"
+            variant="subtle"
+            icon="i-lucide-octagon-alert"
+            title="Flashminne - bör inte användas som Longhorn-disk"
+            description="USB-stickor har långsam slumpmässig I/O och rebuilds hinner timeouta. Klustret har redan två stickor som är avstängda för schemaläggning. Använd en SSD eller rotationsdisk."
+          />
+
+          <UAlert
             v-if="aliasOnOtherNodes(selected.node.name, selected.disk.recommendedById ?? '')"
             color="warning"
             variant="subtle"
@@ -428,7 +470,8 @@ variant="subtle">
             <div class="text-sm text-muted">
               <span class="font-mono">{{ selected.disk.device }}</span> ·
               {{ selected.disk.prettySize }} · {{ selected.disk.model || 'okänd' }} ·
-              {{ selected.disk.rotational ? 'roterande' : 'solid state' }}
+              {{ selected.disk.diskType }}
+              ({{ TYPE_SOURCE_LABEL[selected.disk.diskTypeSource] }})
             </div>
           </UFormField>
 

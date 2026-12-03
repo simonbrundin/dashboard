@@ -2,8 +2,11 @@ import { kubectlJson } from "../utils/kubectl";
 import { TALOS_NODES } from "../utils/talos";
 import {
 	cosiMountsByNode,
+	deriveDiskType,
 	mountUsageByNode,
 	physicalDisksByNode,
+	longhornDiskForMount,
+	rotationalDisagrees,
 	sameDevice,
 	type CosiMount,
 	type MountUsage,
@@ -159,20 +162,29 @@ export default eventHandler(async (): Promise<DisksResponse> => {
 				? sameDevice(disk.device, systemSource)
 				: false;
 
-			const longhornDisk = Object.entries(lhNode?.spec?.disks ?? {}).find(
-				([, value]) =>
-					(value.path ?? "").replace(/\/$/, "") ===
-					(mount?.target ?? "").replace(/\/$/, ""),
-			)?.[0];
+			const longhornDisk = longhornDiskForMount(
+				lhNode?.spec?.disks ?? {},
+				mount?.target ?? null,
+			);
+			const tags = longhornDisk
+				? (lhNode?.spec?.disks?.[longhornDisk]?.tags ?? [])
+				: [];
+			const type = deriveDiskType(disk, tags);
 
 			return {
 				...disk,
-				mountedAs: mount ? mount.id.replace(/^u-/, "") : null,
+				// EPHEMERAL är systemdisken, inte en volym - visa den inte som en.
+				mountedAs:
+					mount && !isSystem ? mount.id.replace(/^u-/, "") : null,
 				mountPoint: mount?.target ?? null,
-				filesystem: mount?.filesystem ?? null,
+				filesystem: mount?.filesystem || null,
 				availableGb: usageEntry?.availableGb ?? null,
 				usagePercent: usageEntry?.usagePercent ?? null,
-				longhornDisk: longhornDisk ?? null,
+				longhornDisk,
+				systemDisk: isSystem,
+				diskType: type.kind,
+				diskTypeSource: type.source,
+				rotationalDisagrees: rotationalDisagrees(disk, type.kind),
 				unconfigured: !mount && !isSystem,
 			} satisfies PhysicalDisk;
 		});
@@ -192,11 +204,11 @@ export default eventHandler(async (): Promise<DisksResponse> => {
 				storageAvailableBytes: status?.storageAvailable ?? 0,
 				storageScheduledBytes: status?.storageScheduled ?? 0,
 				replicaCount: replicaCounts.get(`${worker.id}/${name}`) ?? 0,
-				pathExists: physicalDisks.some(
-					(disk) =>
-						(disk.mountPoint ?? "").replace(/\/$/, "") ===
-						(spec.path ?? "").replace(/\/$/, ""),
-				),
+				pathExists: nodeMounts.some((mount) => {
+					const target = mount.target.replace(/\/$/, "");
+					const path = (spec.path ?? "").replace(/\/$/, "");
+					return path === target || path.startsWith(`${target}/`);
+				}),
 			};
 		});
 

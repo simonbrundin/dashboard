@@ -2,10 +2,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   byIdKind,
+  deriveDiskType,
   isRealDisk,
+  longhornDiskForMount,
   parseCosiResources,
   parseMountUsage,
   pickSelectorAlias,
+  rotationalDisagrees,
   sameDevice
 } from '../server/utils/talosDisks.ts'
 
@@ -182,4 +185,144 @@ test('sameDevice känner igen partitioner på samma disk', () => {
   // /dev/sda10 ska inte förväxlas med /dev/sda1
   assert.equal(sameDevice('sda', '/dev/sda10'), true)
   assert.equal(sameDevice('sda', '/dev/sdab'), false)
+})
+
+// ── Regressioner från diskvyn mot riktiga klustret (2026-12-03) ────────────
+
+test('byIdKind klarar hela sökvägen, inte bara det korta namnet', () => {
+  // COSI-symlinkarna är fullständiga sökvägar. Att bara matcha "ata-..."
+  // gjorde att varje alias klassades som "other" och att inget
+  // selektorförslag gavs - trots att enhetstestet med kort namn passerade.
+  assert.equal(byIdKind('/dev/disk/by-id/ata-KINGSTON_SA400S37480G_50026B7686FADFDB'), 'ata')
+  assert.equal(byIdKind('/dev/disk/by-id/usb-Shenzhen_YongzhenWeiye_DD564198338A1-0:0'), 'usb')
+  assert.equal(byIdKind('/dev/disk/by-id/scsi-360000000000000000e00000000020001'), 'path')
+  assert.equal(byIdKind('/dev/disk/by-id/mmc-asdfg_0x00002039'), 'other')
+})
+
+test('pickSelectorAlias fungerar på by-id-listan som COSI ger den', () => {
+  const byId = [
+    '/dev/disk/by-diskseq/30',
+    '/dev/disk/by-id/ata-KINGSTON_SA400S37480G_50026B7686FADFDB',
+    '/dev/disk/by-id/usb-Shenzhen_YongzhenWeiye_DD564198338A1-0:0',
+    '/dev/disk/by-id/wwn-0x50026b7686fadfdb'
+  ]
+    .filter((link) => link.startsWith('/dev/disk/by-id/'))
+    .map((link) => ({ path: link, kind: byIdKind(link) }))
+
+  assert.equal(
+    pickSelectorAlias(byId),
+    '/dev/disk/by-id/ata-KINGSTON_SA400S37480G_50026B7686FADFDB'
+  )
+})
+
+test('isRealDisk avvisar Longhorns iSCSI-volymer', () => {
+  // Longhorn publicerar varje volym som en iSCSI-target. De syns som lokala
+  // blockenheter på noden och erbjöds som "okonfigurerade diskar".
+  const iscsi = {
+    size: 107374182400,
+    model: 'VIRTUAL-DISK',
+    transport: 'iscsi',
+    readonly: false,
+    cdrom: false
+  }
+
+  assert.equal(isRealDisk('sdc', iscsi), false)
+  assert.equal(isRealDisk('sdc', { ...iscsi, transport: 'usb' }), false, 'modellnamnet räcker')
+  assert.equal(isRealDisk('sda', { ...iscsi, transport: 'usb', model: 'YongzhenWeiye' }), true)
+})
+
+test('deriveDiskType ser igenom USB-bryggans rotational-lögn', () => {
+  // Alla USB-diskar i klustret rapporterar rotational: true, även SSD:erna.
+  const bridge = (model: string, alias: string) => ({
+    model,
+    rotational: true,
+    transport: 'usb',
+    byId: [{ path: `/dev/disk/by-id/${alias}`, kind: byIdKind(`/dev/disk/by-id/${alias}`) }]
+  })
+
+  assert.deepEqual(
+    deriveDiskType(bridge('YongzhenWeiye', 'ata-Intenso_SSD_Sata_III_2024040210153')),
+    { kind: 'ssd', source: 'model' },
+    'Intenso SSD bakom brygga'
+  )
+  assert.deepEqual(
+    deriveDiskType(bridge('YongzhenWeiye', 'ata-KINGSTON_SA400S37480G_50026B7686FADFDB')),
+    { kind: 'ssd', source: 'model' },
+    'Kingston SA400 bakom brygga'
+  )
+  assert.deepEqual(
+    deriveDiskType(bridge('Portable SSD', 'ata-SSD_AA000000000000012811')),
+    { kind: 'ssd', source: 'model' },
+    'Portable SSD'
+  )
+  assert.deepEqual(
+    deriveDiskType(bridge('My Passport 0748', 'ata-WDC_WD20NMVW-11AV3S4_WD-WX31A5378957')),
+    { kind: 'hdd', source: 'model' },
+    'WD My Passport är en riktig rotationsdisk'
+  )
+  assert.deepEqual(
+    deriveDiskType(bridge('DataTraveler 3.0', 'usb-Kingston_DataTraveler_3.0_E0D55E-0:0')),
+    { kind: 'flash', source: 'model' },
+    'USB-sticka'
+  )
+})
+
+test('deriveDiskType använder rotational när transporten inte är USB', () => {
+  assert.deepEqual(
+    deriveDiskType({
+      model: 'APPLE SSD AP0256M',
+      rotational: false,
+      transport: 'nvme',
+      byId: []
+    }),
+    { kind: 'ssd', source: 'model' }
+  )
+  assert.deepEqual(
+    deriveDiskType({ model: '', rotational: false, transport: 'mmc', byId: [] }),
+    { kind: 'flash', source: 'model' },
+    'eMMC räknas som flash'
+  )
+  assert.deepEqual(
+    deriveDiskType({ model: '', rotational: true, transport: 'sata', byId: [] }),
+    { kind: 'hdd', source: 'rotational' }
+  )
+  assert.deepEqual(
+    deriveDiskType({ model: '', rotational: true, transport: 'usb', byId: [] }),
+    { kind: 'unknown', source: 'unknown' },
+    'utan ledtråd bakom USB gissar vi inte'
+  )
+})
+
+test('deriveDiskType låter Longhorn-taggen vinna', () => {
+  const disk = {
+    model: 'YongzhenWeiye',
+    rotational: true,
+    transport: 'usb',
+    byId: [{ path: '/dev/disk/by-id/usb-x', kind: 'usb' as const }]
+  }
+
+  assert.deepEqual(deriveDiskType(disk, ['ssd']), { kind: 'ssd', source: 'longhorn-tag' })
+  assert.deepEqual(deriveDiskType(disk, ['hdd']), { kind: 'hdd', source: 'longhorn-tag' })
+  assert.deepEqual(deriveDiskType(disk, ['usb-hdd']), { kind: 'hdd', source: 'longhorn-tag' })
+})
+
+test('rotationalDisagrees flaggar bryggans felrapportering', () => {
+  assert.equal(rotationalDisagrees({ rotational: true }, 'ssd'), true)
+  assert.equal(rotationalDisagrees({ rotational: true }, 'flash'), true)
+  assert.equal(rotationalDisagrees({ rotational: true }, 'hdd'), false)
+  assert.equal(rotationalDisagrees({ rotational: false }, 'ssd'), false)
+})
+
+test('longhornDiskForMount matchar standarddisken under /var', () => {
+  // Standarddiskens sökväg är /var/lib/longhorn/ - en katalog inuti
+  // monteringen /var. Exakt jämförelse gav pathExists: false på varje nod.
+  const disks = {
+    'default-disk-b30600000000': { path: '/var/lib/longhorn/' },
+    'ssd-1': { path: '/var/mnt/ssd-1' }
+  }
+
+  assert.equal(longhornDiskForMount(disks, '/var'), 'default-disk-b30600000000')
+  assert.equal(longhornDiskForMount(disks, '/var/mnt/ssd-1'), 'ssd-1')
+  assert.equal(longhornDiskForMount(disks, null), null)
+  assert.equal(longhornDiskForMount(disks, '/var/mnt/hdd-1'), null, 'ingen prefixmiss')
 })
