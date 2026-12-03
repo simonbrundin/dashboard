@@ -35,6 +35,13 @@ const links = [[{
     open.value = false
   }
 }, {
+  label: 'Diskar',
+  icon: 'i-lucide-hard-drive',
+  to: '/diskar',
+  onSelect: () => {
+    open.value = false
+  }
+}, {
   label: 'Delivery',
   icon: 'i-lucide-rocket',
   to: '/delivery',

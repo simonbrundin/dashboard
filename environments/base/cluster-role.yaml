@@ -48,3 +48,9 @@ rules:
   - apiGroups: ["gateway.networking.k8s.io"]
     resources: ["httproutes"]
     verbs: ["get", "list"]
+  # Diskvyn: vilka diskar Longhorn använder, deras taggar, schemaläggning och
+  # hur många replikor som ligger på varje. Bara läsning - vyn genererar
+  # manifest som committas, den skriver aldrig till klustret.
+  - apiGroups: ["longhorn.io"]
+    resources: ["nodes", "replicas", "volumes"]
+    verbs: ["get", "list"]
