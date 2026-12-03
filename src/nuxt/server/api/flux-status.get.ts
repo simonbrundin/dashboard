@@ -2,10 +2,11 @@ import type {
 	FluxController,
 	FluxHelmRelease,
 	FluxKustomization,
-	FluxResourceStatus,
 	FluxSource,
 	FluxStatus,
 } from "~/types";
+import type { FluxPod } from "../utils/flux";
+import { formatAge, getConditionStatus, toFluxControllers } from "../utils/flux";
 import { kubectlJson } from "../utils/kubectl";
 
 export default eventHandler(async (): Promise<FluxStatus> => {
@@ -34,45 +35,6 @@ export default eventHandler(async (): Promise<FluxStatus> => {
 	}
 });
 
-interface FluxCondition {
-	type: string;
-	status: string;
-	reason?: string;
-	message?: string;
-}
-
-function getConditionStatus(conditions: FluxCondition[]): FluxResourceStatus {
-	if (!conditions || conditions.length === 0) return "Unknown";
-	const ready = conditions.find((c) => c.type === "Ready");
-	const reconciling = conditions.find((c) => c.type === "Reconciling");
-	if (!ready) return "Unknown";
-
-	// Ready is True = all good
-	if (ready.status === "True") {
-		// Check if there's an active "Progressing" condition
-		const isProgressing = conditions.some(
-			(c) => c.type === "Progressing" && c.status === "True",
-		);
-		if (isProgressing) return "Progressing";
-		return "Ready";
-	}
-
-	// Ready is False
-	if (reconciling && reconciling.status === "True") {
-		// Check the reason to determine if it's actually failing
-		const reason = reconciling.reason?.toLowerCase() || "";
-		// ProgressingWithRetry means it's failing repeatedly
-		if (reason.includes("retry") || reason.includes("failed")) {
-			return "NotReady";
-		}
-		// Just progressing
-		return "Progressing";
-	}
-
-	// Not ready and not reconciling = static failure
-	return "NotReady";
-}
-
 async function getFluxControllers(): Promise<FluxController[]> {
 	const output = await runKubectl([
 		"get",
@@ -85,49 +47,7 @@ async function getFluxControllers(): Promise<FluxController[]> {
 
 	if (!output?.items) return [];
 
-	const controllers: FluxController[] = [];
-	const fluxControllerNames = [
-		"source-controller",
-		"kustomize-controller",
-		"helm-controller",
-		"notification-controller",
-		"image-automation-controller",
-		"image-reflector-controller",
-	];
-
-	for (const pod of output.items as Array<{
-		metadata?: {
-			name?: string;
-			namespace?: string;
-			creationTimestamp?: string;
-		};
-		status?: { conditions?: FluxCondition[]; readyReplicas?: number };
-		spec?: { replicas?: number };
-	}>) {
-		const name = pod.metadata?.name || "";
-		const isFluxController = fluxControllerNames.some((n) => name.includes(n));
-		if (!isFluxController) continue;
-
-		const conditions = pod.status?.conditions || [];
-		const status = getConditionStatus(conditions);
-		const ready = status === "Ready";
-
-		controllers.push({
-			name: name.replace(/-\w+$/, ""),
-			namespace: pod.metadata?.namespace || "flux-system",
-			ready,
-			status,
-			replicas: pod.spec?.replicas || 1,
-			readyReplicas: pod.status?.readyReplicas || 0,
-			age: formatAge(pod.metadata?.creationTimestamp),
-			message: !ready
-				? conditions.find((c) => c.type === "Ready" && c.status === "False")
-						?.message
-				: undefined,
-		});
-	}
-
-	return controllers;
+	return toFluxControllers(output.items as FluxPod[]);
 }
 
 async function getFluxSources(): Promise<FluxSource[]> {
@@ -291,21 +211,6 @@ async function getFluxHelmReleases(): Promise<FluxHelmRelease[]> {
 	} catch {
 		return [];
 	}
-}
-
-function formatAge(timestamp?: string): string {
-	if (!timestamp) return "-";
-	const age = Date.now() - new Date(timestamp).getTime();
-	const seconds = Math.floor(age / 1000);
-	if (seconds < 60) return `${seconds}s`;
-	const minutes = Math.floor(seconds / 60);
-	if (minutes < 60) return `${minutes}m`;
-	const hours = Math.floor(minutes / 60);
-	if (hours < 24) return `${hours}h`;
-	const days = Math.floor(hours / 24);
-	if (days < 30) return `${days}d`;
-	const months = Math.floor(days / 30);
-	return `${months}mo`;
 }
 
 async function runKubectl(
