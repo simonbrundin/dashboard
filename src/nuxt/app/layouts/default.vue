@@ -42,6 +42,19 @@ const links = [[{
     open.value = false
   }
 }, {
+  label: 'Dokumentation',
+  icon: 'i-lucide-book-open',
+  children: [
+    {
+      label: 'Lagring',
+      icon: 'i-lucide-database',
+      to: '/dokumentation/lagring',
+    },
+  ],
+  onSelect: () => {
+    open.value = false
+  }
+}, {
   label: 'Delivery',
   icon: 'i-lucide-rocket',
   to: '/delivery',
