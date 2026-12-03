@@ -8,7 +8,7 @@ spec:
       containers:
         - name: dashboard-app
           # Updated by .github/workflows/commit.nuxt.yaml.
-          image: ghcr.io/simonbrundin/dashboard:cbca453aed95e97f1f11b02a7bb12ca79414049c
+          image: ghcr.io/simonbrundin/dashboard:969d936ad639d0861ab480ad934370c717c6a2df
           env:
             - name: NODE_ENV
               value: "production"
