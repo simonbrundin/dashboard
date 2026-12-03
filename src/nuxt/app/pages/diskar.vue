@@ -52,22 +52,25 @@ onUnmounted(() => {
   }
 })
 
-function formatBytes(bytes: number): string {
-  if (!bytes) return '0 GB'
-  const gb = bytes / 1024 ** 3
-  if (gb >= 1000) return `${(gb / 1000).toFixed(1)} TB`
-  return `${gb.toFixed(gb < 10 ? 1 : 0)} GB`
+/** Longhorn-posten som hör till en fysisk disk, om någon. */
+function longhornDiskOf(node: DisksNode, disk: PhysicalDisk) {
+  if (!disk.longhornDisk) return null
+  return (
+    node.longhornDisks.find((entry) => entry.name === disk.longhornDisk) ?? null
+  )
+}
+
+/** Longhorn-poster som inte matchar någon fysisk disk på noden. */
+function longhornWithoutDisk(node: DisksNode) {
+  const matched = new Set(
+    node.physical.map((disk) => disk.longhornDisk).filter(Boolean),
+  )
+  return node.longhornDisks.filter((entry) => !matched.has(entry.name))
 }
 
 /** Diskar där Longhorn-postens sökväg inte finns - väntar på montering. */
 function missingPath(node: DisksNode): boolean {
   return node.longhornDisks.some((disk) => !disk.pathExists)
-}
-
-function scheduledPercent(node: DisksNode, diskName: string): number {
-  const disk = node.longhornDisks.find((entry) => entry.name === diskName)
-  if (!disk || !disk.storageMaximumBytes) return 0
-  return Math.round((disk.storageScheduledBytes / disk.storageMaximumBytes) * 100)
 }
 
 /**
@@ -82,7 +85,9 @@ function aliasOnOtherNodes(nodeName: string, alias: string): string | null {
   const others = (data.value?.nodes ?? [])
     .filter((node) => node.name !== nodeName)
     .filter((node) =>
-      node.physical.some((disk) => disk.byId.some((entry) => entry.path === alias)),
+      node.physical.some((disk) =>
+        disk.byId.some((entry) => entry.path === alias),
+      ),
     )
     .map((node) => node.name)
 
@@ -101,20 +106,6 @@ function openAdd(node: DisksNode, disk: PhysicalDisk) {
   volumeTag.value = disk.diskType === 'hdd' ? 'hdd' : 'ssd'
   volumeName.value = suggestName(node, disk)
   copied.value = null
-}
-
-/** Etikett för varifrån typen kommer - så gissning inte ser ut som fakta. */
-const TYPE_SOURCE_LABEL: Record<string, string> = {
-  'longhorn-tag': 'enligt Longhorn-taggen',
-  model: 'enligt diskens modellnamn',
-  rotational: 'enligt rotational (ingen USB-brygga)',
-  unknown: 'kunde inte avgöras',
-}
-
-function typeColor(type: string): 'success' | 'warning' | 'neutral' {
-  if (type === 'ssd') return 'success'
-  if (type === 'flash') return 'warning'
-  return 'neutral'
 }
 
 /** Föreslår `ssd-N`/`hdd-N` utifrån vad noden redan har. */
@@ -175,7 +166,7 @@ const commands = computed(() => {
     '# 3. Lägg diskposten i resources/node-' + node?.name + '.yaml och pusha.',
     '#    Flux applicerar den, sedan:',
     `kubectl -n longhorn-system get nodes.longhorn.io ${node?.name} \\`,
-    '  -o json | jq \'.status.diskStatus | keys\'',
+    "  -o json | jq '.status.diskStatus | keys'",
     '',
   ].join('\n')
 })
@@ -245,7 +236,10 @@ async function copy(text: string, key: string) {
 
       <template #body>
         <div v-if="pending" class="flex items-center justify-center h-64">
-          <UIcon name="i-lucide-loader" class="size-8 animate-spin text-primary" />
+          <UIcon
+            name="i-lucide-loader"
+            class="size-8 animate-spin text-primary"
+          />
         </div>
 
         <div
@@ -295,77 +289,37 @@ async function copy(text: string, key: string) {
                 </div>
               </template>
 
-              <!-- Longhorns disksyn -->
+              <!-- Fysiska diskar först. Longhorn-posten är en egenskap hos
+                   disken, inte en egen enhet - därför nestlas den. -->
               <div class="space-y-2">
-                <p class="text-xs uppercase tracking-wide text-muted">
-                  Longhorn
-                </p>
-                <div
-                  v-for="disk in node.longhornDisks"
-                  :key="disk.name"
-                  class="rounded-md border border-default p-2 text-sm"
-                >
-                  <div class="flex items-center justify-between">
-                    <div class="flex items-center gap-2">
-                      <UIcon
-                        :name="disk.allowScheduling ? 'i-lucide-check-circle' : 'i-lucide-pause-circle'"
-                        :class="disk.allowScheduling ? 'text-success' : 'text-muted'"
-                        class="size-4"
-                      />
-                      <span class="font-medium">{{ disk.name }}</span>
-                      <UBadge
-                        v-for="tag in disk.tags"
-                        :key="tag"
-                        size="sm"
-                        color="neutral"
-                        variant="subtle"
-                      >
-                        {{ tag }}
-                      </UBadge>
-                      <UBadge
-v-if="!disk.pathExists"
-size="sm"
-color="warning"
-variant="subtle">
-                        sökväg saknas
-                      </UBadge>
-                    </div>
-                    <span class="text-xs text-muted">
-                      {{ disk.replicaCount }} replikor
-                    </span>
-                  </div>
-                  <div class="mt-1 flex items-center gap-3 text-xs text-muted">
-                    <span class="font-mono">{{ disk.path }}</span>
-                    <span>{{ formatBytes(disk.storageAvailableBytes) }} ledigt</span>
-                    <span>av {{ formatBytes(disk.storageMaximumBytes) }}</span>
-                    <UTooltip text="Schemalagt utrymme i procent av diskens max. Över 100 % betyder att volymernas nominella storlek överstiger disken.">
-                      <span :class="scheduledPercent(node, disk.name) > 100 ? 'text-warning' : ''">
-                        {{ scheduledPercent(node, disk.name) }} % schemalagt
-                      </span>
-                    </UTooltip>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Fysiska diskar -->
-              <div class="mt-4 space-y-2">
                 <p class="text-xs uppercase tracking-wide text-muted">
                   Fysiska diskar
                 </p>
+
                 <div
                   v-for="disk in node.physical"
                   :key="disk.device"
-                  class="rounded-md border border-default p-2 text-sm"
-                  :class="disk.unconfigured ? 'border-warning/40 bg-warning/5' : ''"
+                  class="rounded-md border p-2 text-sm"
+                  :class="
+                    disk.unconfigured
+                      ? 'border-warning/40 bg-warning/5'
+                      : 'border-default'
+                  "
                 >
-                  <div class="flex items-center justify-between">
-                    <div class="flex items-center gap-2">
+                  <div
+                    class="flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div class="flex flex-wrap items-center gap-2">
                       <UIcon
-                        :name="disk.rotational ? 'i-lucide-disc' : 'i-lucide-zap'"
+                        :name="
+                          disk.rotational ? 'i-lucide-disc' : 'i-lucide-zap'
+                        "
                         class="size-4 text-muted"
                       />
                       <span class="font-mono">{{ disk.device }}</span>
-                      <span class="text-xs text-muted">{{ disk.model || 'okänd modell' }}</span>
+                      <span class="text-xs text-muted">
+                        {{ disk.model || 'okänd modell' }}
+                      </span>
                       <UBadge size="sm" color="neutral" variant="subtle">
                         {{ disk.prettySize }}
                       </UBadge>
@@ -376,7 +330,9 @@ variant="subtle">
                       >
                         {{ disk.diskType }}
                       </UBadge>
-                      <UTooltip :text="`Typ: ${TYPE_SOURCE_LABEL[disk.diskTypeSource]}`">
+                      <UTooltip
+                        :text="`Typ: ${TYPE_SOURCE_LABEL[disk.diskTypeSource]}`"
+                      >
                         <UIcon
                           name="i-lucide-info"
                           class="size-3.5 text-muted"
@@ -391,6 +347,14 @@ variant="subtle">
                           class="size-3.5 text-warning"
                         />
                       </UTooltip>
+                      <UBadge
+                        v-if="disk.systemDisk"
+                        size="sm"
+                        color="neutral"
+                        variant="subtle"
+                      >
+                        systemdisk
+                      </UBadge>
                     </div>
                     <UButton
                       v-if="disk.unconfigured"
@@ -402,22 +366,50 @@ variant="subtle">
                     >
                       Lägg till
                     </UButton>
-                    <UBadge
-v-else-if="disk.mountedAs"
-size="sm"
-color="success"
-variant="subtle">
-                      {{ disk.mountedAs }}
-                    </UBadge>
                   </div>
-                  <div class="mt-1 flex items-center gap-3 text-xs text-muted">
-                    <span v-if="disk.mountPoint" class="font-mono">{{ disk.mountPoint }}</span>
-                    <span v-if="disk.usagePercent !== null">
-                      {{ disk.usagePercent }} % använt
+
+                  <div
+                    class="mt-1 flex flex-wrap items-center gap-3 text-xs text-muted"
+                  >
+                    <span v-if="disk.mountPoint" class="font-mono">
+                      {{ disk.mountPoint }}
                     </span>
                     <span v-else-if="disk.unconfigured">inte monterad</span>
+                    <span v-if="disk.usagePercent !== null">
+                      {{ formatPercent(disk.usagePercent) }} använt
+                    </span>
                   </div>
+
+                  <DiskLonghornRow
+                    v-if="longhornDiskOf(node, disk)"
+                    :disk="longhornDiskOf(node, disk)!"
+                    class="mt-2 ml-1 border-l-2 border-default pl-2"
+                  />
+                  <p
+                    v-else
+                    class="mt-2 ml-1 border-l-2 border-default pl-2 text-xs text-muted"
+                  >
+                    Inte inkopplad i Longhorn
+                  </p>
                 </div>
+              </div>
+
+              <!-- Longhorn-poster som inte hör till någon fysisk disk, t.ex.
+                   en sökväg som inte är monterad på noden. -->
+              <div
+                v-if="longhornWithoutDisk(node).length"
+                class="mt-4 space-y-2"
+              >
+                <p class="text-xs uppercase tracking-wide text-warning">
+                  Longhorn utan fysisk disk
+                </p>
+                <DiskLonghornRow
+                  v-for="disk in longhornWithoutDisk(node)"
+                  :key="disk.name"
+                  :disk="disk"
+                  standalone
+                  class="rounded-md border border-warning/40 bg-warning/5 p-2"
+                />
               </div>
             </UCard>
           </div>
@@ -429,7 +421,11 @@ variant="subtle">
     <UModal
       :open="selected !== null"
       :title="selected ? `Lägg till disk på ${selected.node.name}` : ''"
-      @update:open="(open) => { if (!open) selected = null }"
+      @update:open="
+        (open) => {
+          if (!open) selected = null
+        }
+      "
     >
       <template #body>
         <div v-if="selected" class="space-y-4">
@@ -443,7 +439,12 @@ variant="subtle">
           />
 
           <UAlert
-            v-if="aliasOnOtherNodes(selected.node.name, selected.disk.recommendedById ?? '')"
+            v-if="
+              aliasOnOtherNodes(
+                selected.node.name,
+                selected.disk.recommendedById ?? '',
+              )
+            "
             color="warning"
             variant="subtle"
             icon="i-lucide-alert-triangle"
@@ -455,7 +456,10 @@ variant="subtle">
             <UFormField label="Volymnamn" help="Monteras på /var/mnt/<namn>">
               <UInput v-model="volumeName" />
             </UFormField>
-            <UFormField label="Tagg" help="Styr vilken StorageClass som väljer disken">
+            <UFormField
+              label="Tagg"
+              help="Styr vilken StorageClass som väljer disken"
+            >
               <USelect
                 v-model="volumeTag"
                 :items="[
@@ -469,7 +473,8 @@ variant="subtle">
           <UFormField label="Disk">
             <div class="text-sm text-muted">
               <span class="font-mono">{{ selected.disk.device }}</span> ·
-              {{ selected.disk.prettySize }} · {{ selected.disk.model || 'okänd' }} ·
+              {{ selected.disk.prettySize }} ·
+              {{ selected.disk.model || 'okänd' }} ·
               {{ selected.disk.diskType }}
               ({{ TYPE_SOURCE_LABEL[selected.disk.diskTypeSource] }})
             </div>
@@ -485,7 +490,13 @@ variant="subtle">
               >
                 <UBadge
                   size="sm"
-                  :color="entry.kind === 'usb' ? 'warning' : entry.kind === 'wwn' ? 'neutral' : 'success'"
+                  :color="
+                    entry.kind === 'usb'
+                      ? 'warning'
+                      : entry.kind === 'wwn'
+                        ? 'neutral'
+                        : 'success'
+                  "
                   variant="subtle"
                 >
                   {{ entry.kind }}
@@ -494,8 +505,9 @@ variant="subtle">
               </div>
             </div>
             <p class="text-xs text-muted mt-1">
-              <strong>ata</strong>/<strong>nvme</strong> är diskens egen identitet och det som ska
-              användas. <strong>usb</strong> är bryggan och kan peka på olika diskar på olika noder.
+              <strong>ata</strong>/<strong>nvme</strong> är diskens egen
+              identitet och det som ska användas. <strong>usb</strong> är
+              bryggan och kan peka på olika diskar på olika noder.
             </p>
           </div>
 
@@ -504,7 +516,9 @@ variant="subtle">
               <p class="text-sm font-medium">
                 1. Talos-patch
                 <span class="text-xs text-muted font-normal">
-                  talos/patches/workers/{{ selected.node.name }}/disks/{{ volumeName }}.yaml
+                  talos/patches/workers/{{ selected.node.name }}/disks/{{
+                    volumeName
+                  }}.yaml
                 </span>
               </p>
               <UButton
@@ -516,7 +530,9 @@ variant="subtle">
                 Kopiera
               </UButton>
             </div>
-            <pre class="rounded-md bg-elevated p-3 text-xs overflow-x-auto">{{ talosPatch }}</pre>
+            <pre class="rounded-md bg-elevated p-3 text-xs overflow-x-auto">{{
+              talosPatch
+            }}</pre>
           </div>
 
           <div>
@@ -536,7 +552,9 @@ variant="subtle">
                 Kopiera
               </UButton>
             </div>
-            <pre class="rounded-md bg-elevated p-3 text-xs overflow-x-auto">{{ nodeEntry }}</pre>
+            <pre class="rounded-md bg-elevated p-3 text-xs overflow-x-auto">{{
+              nodeEntry
+            }}</pre>
           </div>
 
           <div>
@@ -551,7 +569,9 @@ variant="subtle">
                 Kopiera
               </UButton>
             </div>
-            <pre class="rounded-md bg-elevated p-3 text-xs overflow-x-auto">{{ commands }}</pre>
+            <pre class="rounded-md bg-elevated p-3 text-xs overflow-x-auto">{{
+              commands
+            }}</pre>
           </div>
 
           <UAlert
@@ -584,7 +604,10 @@ variant="subtle">
 
     <template #fallback>
       <div class="flex items-center justify-center h-screen">
-        <UIcon name="i-lucide-loader" class="size-8 animate-spin text-primary" />
+        <UIcon
+          name="i-lucide-loader"
+          class="size-8 animate-spin text-primary"
+        />
       </div>
     </template>
   </ClientOnly>
