@@ -81,9 +81,10 @@ export function fluxControllerName(podName: string): string | null {
 }
 
 /**
- * En rad per Flux-kontroller. Avslutade poddar hoppas över, och om flera
- * poddar för samma kontroller finns (t.ex. under en rullande uppdatering)
- * vinner den som är Ready.
+ * En rad per Flux-kontroller, namngiven efter kontrollern ("helm-controller"),
+ * inte efter podden - podnamnet innehåller ReplicaSet-hashen. Avslutade poddar
+ * hoppas över, och om flera poddar för samma kontroller finns (t.ex. under en
+ * rullande uppdatering) vinner den som är Ready.
  */
 export function toFluxControllers(pods: FluxPod[]): FluxController[] {
 	const byController = new Map<string, FluxController>();
@@ -101,7 +102,7 @@ export function toFluxControllers(pods: FluxPod[]): FluxController[] {
 		if (byController.get(controller)?.ready) continue;
 
 		byController.set(controller, {
-			name: podName.replace(/-\w+$/, ""),
+			name: controller,
 			namespace: pod.metadata?.namespace || "flux-system",
 			ready,
 			status,

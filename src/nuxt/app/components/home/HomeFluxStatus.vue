@@ -131,14 +131,10 @@ const allHealthy = computed(() => {
 })
 
 const isLoading = pending
-const isMockData = computed(() => {
-  if (!data.value) return false
-  const mockPattern = ['source-controller', 'kustomize-controller', 'helm-controller', 'notification-controller']
-  const controllersMatch = (data.value.controllers ?? []).length === 4
-    && (data.value.controllers ?? []).every(c => mockPattern.includes(c.name))
-  const hasDefaultSources = (data.value.sources ?? []).some(s => s.url.includes('github.com/simonbrundin/infrastructure'))
-  return controllersMatch && hasDefaultSources
-})
+// API:t flaggar själv när svaret är mockdata (kubectl-anropet fallerade). Tidigare
+// gissade vyn genom att jämföra kontrollernamn mot mockens - vilket slog fel när
+// kontrollerna fick sina riktiga namn.
+const isMockData = computed(() => data.value?.mock === true)
 
 // Format time since last fetch
 const timeSinceLastFetch = computed(() => {

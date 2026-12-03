@@ -28,7 +28,14 @@ export default eventHandler(async (): Promise<FluxStatus> => {
 			helmReleasesTotal: helmReleases.length,
 		};
 
-		return { controllers, sources, kustomizations, helmReleases, summary };
+		return {
+			controllers,
+			sources,
+			kustomizations,
+			helmReleases,
+			mock: false,
+			summary,
+		};
 	} catch (error) {
 		console.error("Failed to fetch Flux status:", error);
 		return getMockFluxStatus();
@@ -224,6 +231,7 @@ async function runKubectl(
 
 function getMockFluxStatus(): FluxStatus {
 	return {
+		mock: true,
 		controllers: [
 			{
 				name: "source-controller",

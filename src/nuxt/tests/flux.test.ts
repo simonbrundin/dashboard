@@ -66,10 +66,25 @@ test('toFluxControllers ger en rad per kontroller med den levande podden', () =>
   assert.deepEqual(
     controllers.map(c => [c.name, c.status, c.ready]),
     [
-      ['helm-controller-5fc9d47b87', 'Ready', true],
-      ['source-controller-768dccbfb8', 'Ready', true]
+      ['helm-controller', 'Ready', true],
+      ['source-controller', 'Ready', true]
     ]
   )
+})
+
+// Namnet ska vara kontrollernamnet, inte podnamnet - podnamnet bär
+// ReplicaSet-hashen och byts vid varje utrullning.
+test('toFluxControllers namnger raden efter kontrollern', () => {
+  const controllers = toFluxControllers([
+    pod('helm-controller-5fc9d47b87-mldbm', 'Running', { status: 'True' }),
+    pod('kustomize-controller-5cb99c7564-z5dfm', 'Running', { status: 'True' })
+  ])
+
+  assert.deepEqual(
+    controllers.map(c => c.name),
+    ['helm-controller', 'kustomize-controller']
+  )
+  assert.equal(controllers.some(c => c.name.includes('5fc9d47b87')), false)
 })
 
 test('toFluxControllers rapporterar en riktigt trasig kontroller', () => {
@@ -90,5 +105,5 @@ test('toFluxControllers föredrar den podd som är Ready vid rullande uppdaterin
 
   assert.equal(controllers.length, 1)
   assert.equal(controllers[0].ready, true)
-  assert.equal(controllers[0].name, 'helm-controller-bbbb22222')
+  assert.equal(controllers[0].name, 'helm-controller')
 })

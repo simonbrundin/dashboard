@@ -249,6 +249,8 @@ export interface FluxStatus {
 	sources: FluxSource[];
 	kustomizations: FluxKustomization[];
 	helmReleases: FluxHelmRelease[];
+	/** true när svaret är mockdata (kubectl-anropet fallerade), inte riktig data */
+	mock?: boolean;
 	summary: {
 		controllersReady: number;
 		controllersTotal: number;
