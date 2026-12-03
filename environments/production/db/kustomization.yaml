@@ -3,6 +3,8 @@ kind: Kustomization
 namespace: dashboard
 resources:
   - atlas-schema.yaml
+  - db-backup.yaml
   - dashboard-db-admin.enc.yaml
+  - dashboard-db-backup.enc.yaml
   - dashboard-db-user.enc.yaml
   - postgres-cluster.yaml

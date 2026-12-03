@@ -4,7 +4,20 @@ metadata:
   name: dashboard-db
   namespace: dashboard
 spec:
-  instances: 1
+  postgresql:
+    parameters:
+      # WAL-en är det som tar plats, inte datan. Med CNPG:s default
+      # (wal_keep_size 512MB, max_wal_size 1GB) låg pg_wal på ~600 MB per
+      # instans i en 1 GiB-volym - datan är 30-50 MB. Se
+      # docs/cnpg-storageclass-migration.md i infrastructure-repot.
+      max_wal_size: "256MB"
+      min_wal_size: "64MB"
+      wal_keep_size: "128MB"
+      # Utan tak växer WAL obegränsat om en standby ligger efter, eftersom
+      # dess replikeringsslot håller kvar WAL. Disken fylls och primary får
+      # PANIC. Med tak tappas slotten i stället och standbyn klonas om.
+      max_slot_wal_keep_size: "256MB"
+  instances: 3
 
   bootstrap:
     initdb:
@@ -31,3 +44,14 @@ spec:
         login: true
         passwordSecret:
           name: dashboard-db-user
+  # Backup till objektlagring via Barman Cloud-pluginen. Destination,
+  # nycklar och retention ligger i ObjectStore dashboard-db-backups.
+  # Pluginen och CNPG:s inbyggda barmanObjectStore får inte vara aktiva
+  # samtidigt, så det här är ett byte i ett steg.
+  backup:
+    target: prefer-standby
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: dashboard-db-backups

@@ -1,0 +1,24 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: dashboard-db-backup
+    namespace: dashboard
+type: Opaque
+stringData:
+    ACCESS_KEY_ID: ENC[AES256_GCM,data:7KuGoUv7NQqd4yGa/5pCbG/dSML+5IWtN1ifUdW5XEw=,iv:Ymuhhax79RRxZzaRqlNUDLBYDchB4oDn3sl5jqpQqiU=,tag:hl4djS+5a0UnWat1GqP7Mw==,type:str]
+    ACCESS_SECRET_KEY: ENC[AES256_GCM,data:T0ceI4ZCoFgWUVDrDIsx/lexVK5nbv1aUTH1iLQd0ZIJz/tx0gmgjDncbCCoWaARP6aFWI2SQKvkHobDgiH+CA==,iv:QXP13lwuM/VGAmM2hRMXvQX1uwa4xbF7Kj3IDI9XnFc=,tag:THsk87lG+MIVJzHuEcRu9A==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSB5S2tEd1FsWjZaZHdKVG44
+            UlVpWXpWTXV6ZEVyRWxKVkpMYkVIUk9mMHlBCkhQckQ3dVlmT3JtZjJhUTJhQ0hs
+            b0RGOVRjMjYzdHZHTzM5dEpHYnp3aUUKLS0tIE5QTTNRaHdud2Y0VUhkRHh6MTVp
+            M25Fc2NDZCsybmhQTnJzb1JFOVFHQ3cKOtlKacFTCO0pUaoyHpzRwY4oVajiRTC4
+            xssIfJ/pxyw1mL6v2EkdqOzam71u3cI8gUBjgb5+AJ2Y9rV2a+uOAA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1e6cmv0vp3ymmhnqv7rrgy2a7wpnnutawqy509wqm3cn7467cps6qupp354
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-03T11:50:09Z"
+    mac: ENC[AES256_GCM,data:cAeR/3HJXMb3rkWTWMqN9ZUlUanCoPjmV7vs+Pyt7cMUSX1iK1o99eBjZwAsjpkBZXUqXqpK03+odnPhrYJ8FJM3A6cXljtoeieAO56aJtfYIutEnZaZhFRxObmCHmm72SeReLU+r8SgndRI8n6uPlw06cj9xS73+/b7/iBKgAo=,iv:T8rYM2heWrDYraLHrwkH4KdyUYjn7YpKwWeLabiTxpk=,tag:k2TGCs4BXC/jE0cr6eh8cQ==,type:str]
+    version: 3.13.3
