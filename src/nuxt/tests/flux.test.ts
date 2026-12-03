@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import {
   fluxControllerName,
   isTerminatedPod,
+  isUnreconciledHelmRepository,
   toFluxControllers
 } from '../server/utils/flux.ts'
 
@@ -39,6 +40,15 @@ test('isTerminatedPod känner igen poddar som aldrig blir Ready igen', () => {
   assert.equal(isTerminatedPod('Running'), false)
   assert.equal(isTerminatedPod('Pending'), false)
   assert.equal(isTerminatedPod(undefined), false)
+})
+
+// En HelmRepository med type oci får aldrig conditions - source-controller
+// reconciler den inte. Utan filtret räknades de som källor som inte är redo,
+// och "All synced"-badgen kunde aldrig visas.
+test('isUnreconciledHelmRepository pekar ut OCI-baserade HelmRepository', () => {
+  assert.equal(isUnreconciledHelmRepository('oci'), true)
+  assert.equal(isUnreconciledHelmRepository('default'), false)
+  assert.equal(isUnreconciledHelmRepository(undefined), false)
 })
 
 // Regression: en podd som ligger kvar i fas Succeeded efter en graceful node

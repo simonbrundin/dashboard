@@ -81,6 +81,16 @@ export function fluxControllerName(podName: string): string | null {
 }
 
 /**
+ * En HelmRepository med type "oci" får aldrig några status-conditions:
+ * source-controller reconciler den inte, helm-controller hämtar OCI-charten
+ * direkt från registret. Den har alltså ingen readiness att rapportera och ska
+ * inte räknas som en källa som inte är redo.
+ */
+export function isUnreconciledHelmRepository(specType?: string): boolean {
+	return specType === "oci";
+}
+
+/**
  * En rad per Flux-kontroller, namngiven efter kontrollern ("helm-controller"),
  * inte efter podden - podnamnet innehåller ReplicaSet-hashen. Avslutade poddar
  * hoppas över, och om flera poddar för samma kontroller finns (t.ex. under en

@@ -6,7 +6,12 @@ import type {
 	FluxStatus,
 } from "~/types";
 import type { FluxPod } from "../utils/flux";
-import { formatAge, getConditionStatus, toFluxControllers } from "../utils/flux";
+import {
+	formatAge,
+	getConditionStatus,
+	isUnreconciledHelmRepository,
+	toFluxControllers,
+} from "../utils/flux";
 import { kubectlJson } from "../utils/kubectl";
 
 export default eventHandler(async (): Promise<FluxStatus> => {
@@ -76,7 +81,7 @@ async function getFluxSources(): Promise<FluxSource[]> {
 					namespace?: string;
 					creationTimestamp?: string;
 				};
-				spec?: { url?: string };
+				spec?: { url?: string; type?: string };
 				status?: {
 					conditions?: Array<{
 						type: string;
@@ -87,6 +92,10 @@ async function getFluxSources(): Promise<FluxSource[]> {
 				};
 			}>) {
 				const conditions = item.status?.conditions || [];
+				// HelmRepository med type oci får aldrig conditions - den reconcilas inte.
+				if (kind === "HelmRepository" && isUnreconciledHelmRepository(item.spec?.type)) {
+					continue;
+				}
 				const status = getConditionStatus(conditions);
 				const ready = status === "Ready";
 
