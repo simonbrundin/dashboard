@@ -19,6 +19,32 @@ spec:
       max_slot_wal_keep_size: "256MB"
   instances: 3
 
+  # Poddplacering: instansen ska helst köra på en nod vars Longhorn-disk har
+  # taggen "ssd" (worker-1 till worker-6). `cnpg`-klassen har
+  # dataLocality: best-effort, så Longhorn lägger replikan på poddens nod när
+  # det går; kör podden på en nod utan SSD-disk hamnar replikan remote och
+  # allt I/O går över nätet i stället.
+  #
+  # preferred, inte required: en hård regel gör instansen ostartbar om
+  # SSD-noderna är cordonade eller fulla. Listan måste spegla disk-taggarna i
+  # infrastructure-flux/components/longhorn-system/resources/node-worker-*.yaml.
+  # Se docs/cnpg-storageclass-migration.md i infrastructure-repot.
+  affinity:
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          preference:
+            matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: In
+                values:
+                  - worker-1
+                  - worker-2
+                  - worker-3
+                  - worker-4
+                  - worker-5
+                  - worker-6
+
   bootstrap:
     initdb:
       database: dashboard
