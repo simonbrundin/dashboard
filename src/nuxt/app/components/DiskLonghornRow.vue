@@ -11,7 +11,11 @@ import type { LonghornDiskState } from '#shared/types/disks'
 const props = defineProps<{
   disk: LonghornDiskState
   standalone?: boolean
+  /** Visa "Byt namn" - föräldern ansvarar för dialogen. */
+  renamable?: boolean
 }>()
+
+const emit = defineEmits<{ rename: [] }>()
 
 /**
  * Standarddisken ligger på `/var`, alltså EPHEMERAL-partitionen som
@@ -72,9 +76,20 @@ const onEphemeral = computed(
           </UBadge>
         </UTooltip>
       </div>
-      <span class="text-xs text-muted">
-        {{ replicaLabel(props.disk.replicaCount) }}
-      </span>
+      <div class="flex items-center gap-2">
+        <span class="text-xs text-muted">
+          {{ replicaLabel(props.disk.replicaCount) }}
+        </span>
+        <UButton
+          v-if="props.renamable"
+          size="xs"
+          variant="ghost"
+          icon="i-lucide-pencil"
+          @click="emit('rename')"
+        >
+          Byt namn
+        </UButton>
+      </div>
     </div>
 
     <div class="mt-1 flex flex-wrap items-center gap-3 text-xs text-muted">

@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  entryForKind,
   formatBytes,
   formatPercent,
+  kindForDiskType,
+  kindFromName,
+  nodeEntryBlock,
   replicaLabel,
   scheduledPercent,
+  suggestDiskName,
   typeColor,
 } from '../app/utils/disks.ts'
 
@@ -58,4 +63,77 @@ test('typeColor varnar för flash', () => {
   assert.equal(typeColor('flash'), 'warning')
   assert.equal(typeColor('hdd'), 'neutral')
   assert.equal(typeColor('unknown'), 'neutral')
+})
+
+test('kindForDiskType mappar flash till usb', () => {
+  // flash och unknown far usb-prefixet: ingen tagg och ingen schemalaggning.
+  // Att foresla ssd-1 till en USB-sticka var buggen som gjorde att stickorna
+  // blev schemalagda i Longhorn.
+  assert.equal(kindForDiskType('ssd'), 'ssd')
+  assert.equal(kindForDiskType('hdd'), 'hdd')
+  assert.equal(kindForDiskType('flash'), 'usb')
+  assert.equal(kindForDiskType('unknown'), 'usb')
+})
+
+test('suggestDiskName räknar bara samma prefix', () => {
+  assert.equal(suggestDiskName('ssd', []), 'ssd-1')
+  assert.equal(suggestDiskName('ssd', ['ssd-1', 'ssd-3']), 'ssd-4')
+  // Andra prefix ska inte påverka numreringen.
+  assert.equal(suggestDiskName('ssd', ['usb-7', 'hdd-2']), 'ssd-1')
+  assert.equal(suggestDiskName('usb', ['usb-1', 'usb-2']), 'usb-3')
+  // Namn utan nummer ska inte ge NaN i nästa förslag.
+  assert.equal(suggestDiskName('ssd', ['ssd-x']), 'ssd-1')
+})
+
+test('entryForKind följer namnkonventionen i infrastructure-repot', () => {
+  // Kontraktet i talos/generate-longhorn-nodes.py: prefixet styr tagg och
+  // schemaläggbarhet. usb-* har inga taggar och får aldrig schemaläggas.
+  assert.deepEqual(entryForKind('/var/mnt/ssd-1', 'usb'), {
+    path: '/var/mnt/ssd-1',
+    tags: [],
+    allowScheduling: false,
+  })
+  assert.deepEqual(entryForKind('/var/mnt/ssd-2', 'ssd'), {
+    path: '/var/mnt/ssd-2',
+    tags: ['ssd'],
+    allowScheduling: true,
+  })
+  assert.deepEqual(entryForKind('/var/mnt/hdd-1', 'hdd'), {
+    path: '/var/mnt/hdd-1',
+    tags: ['hdd'],
+    allowScheduling: true,
+  })
+})
+
+test('nodeEntryBlock skriver tags bara när det finns några', () => {
+  assert.equal(
+    nodeEntryBlock('usb-1', entryForKind('/var/mnt/ssd-1', 'usb')),
+    [
+      '    usb-1:',
+      '      path: /var/mnt/ssd-1',
+      '      diskType: filesystem',
+      '      allowScheduling: false',
+      '      evictionRequested: false',
+    ].join('\n'),
+  )
+  assert.equal(
+    nodeEntryBlock('hdd-1', entryForKind('/var/mnt/hdd-1', 'hdd')),
+    [
+      '    hdd-1:',
+      '      path: /var/mnt/hdd-1',
+      '      diskType: filesystem',
+      '      tags:',
+      '        - hdd',
+      '      allowScheduling: true',
+      '      evictionRequested: false',
+    ].join('\n'),
+  )
+})
+
+test('kindFromName läser prefixet', () => {
+  assert.equal(kindFromName('ssd-1'), 'ssd')
+  assert.equal(kindFromName('hdd-2'), 'hdd')
+  assert.equal(kindFromName('usb-1'), 'usb')
+  // Okänt prefix ska inte gissas till ssd - då blir disken schemalagd.
+  assert.equal(kindFromName('disk-7'), 'usb')
 })

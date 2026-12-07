@@ -2,6 +2,7 @@
 import type {
   DisksNode,
   DisksResponse,
+  LonghornDiskState,
   PhysicalDisk,
 } from '#shared/types/disks'
 
@@ -98,26 +99,35 @@ function aliasOnOtherNodes(nodeName: string, alias: string): string | null {
 
 const selected = ref<{ node: DisksNode; disk: PhysicalDisk } | null>(null)
 const volumeName = ref('')
-const volumeTag = ref<'ssd' | 'hdd'>('ssd')
+const volumeKind = ref<DiskKind>('ssd')
 const copied = ref<string | null>(null)
 
 function openAdd(node: DisksNode, disk: PhysicalDisk) {
   selected.value = { node, disk }
-  volumeTag.value = disk.diskType === 'hdd' ? 'hdd' : 'ssd'
+  // Prefixet följer disktypen: en USB-sticka ska heta usb-N, inte ssd-N. Det
+  // var buggen som gjorde att stickorna blev taggade som SSD:er och
+  // schemalagda i Longhorn.
+  volumeKind.value = kindForDiskType(disk.diskType)
   volumeName.value = suggestName(node, disk)
   copied.value = null
 }
 
-/** Föreslår `ssd-N`/`hdd-N` utifrån vad noden redan har. */
+/** Föreslår `ssd-N`/`hdd-N`/`usb-N` utifrån vad noden redan har. */
 function suggestName(node: DisksNode, disk: PhysicalDisk): string {
-  const prefix = disk.diskType === 'hdd' ? 'hdd' : 'ssd'
-  const used = node.longhornDisks
-    .map((entry) => entry.name)
-    .filter((name) => name.startsWith(prefix))
-    .map((name) => Number.parseInt(name.slice(prefix.length + 1), 10))
-    .filter((value) => Number.isFinite(value))
-  return `${prefix}-${Math.max(0, ...used) + 1}`
+  return suggestDiskName(
+    kindForDiskType(disk.diskType),
+    node.longhornDisks.map((entry) => entry.name),
+  )
 }
+
+/** Byter man typ i dialogen ska namnförslaget följa med. */
+watch(volumeKind, (kind) => {
+  if (!selected.value) return
+  volumeName.value = suggestDiskName(
+    kind,
+    selected.value.node.longhornDisks.map((entry) => entry.name),
+  )
+})
 
 const talosPatch = computed(() => {
   if (!selected.value) return ''
@@ -138,17 +148,17 @@ const talosPatch = computed(() => {
 })
 
 const nodeEntry = computed(() => {
-  return [
-    `    ${volumeName.value}:`,
-    `      path: /var/mnt/${volumeName.value}`,
-    '      diskType: filesystem',
-    '      tags:',
-    `        - ${volumeTag.value}`,
-    '      allowScheduling: true',
-    '      evictionRequested: false',
-    '',
-  ].join('\n')
+  if (!volumeName.value) return ''
+  return nodeEntryBlock(
+    volumeName.value,
+    entryForKind(`/var/mnt/${volumeName.value}`, volumeKind.value),
+  )
 })
+
+/** Flash med en schemaläggbar typ är kombinationen som inte får ske. */
+const flashScheduled = computed(
+  () => selected.value?.disk.diskType === 'flash' && volumeKind.value !== 'usb',
+)
 
 const commands = computed(() => {
   const { node } = selected.value ?? {}
@@ -192,6 +202,80 @@ async function copy(text: string, key: string) {
     console.error('Could not copy:', err)
   }
 }
+
+// ── Byt namn ──────────────────────────────────────────────────────────────
+//
+// Namnet finns i två lager, och bara det ena är datafritt:
+//
+//   1. Longhorn-postens namn (`spec.disks`-nyckeln). Identiteten är diskUUID
+//      i longhorn-disk.cfg, inte namnet - att byta nyckel rör ingen data och
+//      kan göras även med replikor på disken.
+//   2. Talos-volymnamnet, som sätter monteringen `/var/mnt/<namn>`. Att byta
+//      det kräver att Talos provisionerar om disken, alltså att den töms.
+//
+// Dialogen här gör bara (1) och säger det rakt ut. Att byta (2) på en
+// disk med data förstör den.
+
+const renaming = ref<{ node: DisksNode; disk: LonghornDiskState } | null>(null)
+const renameName = ref('')
+
+function openRename(node: DisksNode, disk: LonghornDiskState) {
+  renaming.value = { node, disk }
+  renameName.value = disk.name
+  copied.value = null
+}
+
+/** Prefixet i det nya namnet styr tagg och schemaläggning, enligt kontraktet. */
+const renameEntry = computed(() => {
+  const disk = renaming.value?.disk
+  if (!disk || !renameName.value) return null
+  return entryForKind(disk.path, kindFromName(renameName.value))
+})
+
+/** Vad bytet faktiskt ändrar utöver namnet - visas så inget sker i smyg. */
+const renameChanges = computed(() => {
+  const disk = renaming.value?.disk
+  const entry = renameEntry.value
+  if (!disk || !entry) return []
+  const changes: string[] = []
+  if (entry.tags.join(',') !== disk.tags.join(',')) {
+    changes.push(
+      `taggar: ${disk.tags.join(', ') || 'inga'} → ${entry.tags.join(', ') || 'inga'}`,
+    )
+  }
+  if (entry.allowScheduling !== disk.allowScheduling) {
+    changes.push(
+      `allowScheduling: ${disk.allowScheduling} → ${entry.allowScheduling}`,
+    )
+  }
+  return changes
+})
+
+/** Namnet får inte krocka med en annan disk på samma nod. */
+const renameConflict = computed(() => {
+  const context = renaming.value
+  if (!context || !renameName.value) return null
+  if (renameName.value === context.disk.name) return null
+  const taken = context.node.longhornDisks.some(
+    (entry) => entry.name === renameName.value,
+  )
+  return taken ? `Det finns redan en disk som heter ${renameName.value}` : null
+})
+
+const renameBlock = computed(() => {
+  if (!renameName.value || !renameEntry.value) return ''
+  return nodeEntryBlock(renameName.value, renameEntry.value)
+})
+
+/** Riktningen på en ändrad schemaläggning - de två fallen har olika risk. */
+const renameScheduling = computed(() => {
+  const disk = renaming.value?.disk
+  const entry = renameEntry.value
+  if (!disk || !entry || entry.allowScheduling === disk.allowScheduling) {
+    return null
+  }
+  return entry.allowScheduling ? 'on' : 'off'
+})
 </script>
 
 <template>
@@ -378,12 +462,26 @@ async function copy(text: string, key: string) {
                     <span v-if="disk.usagePercent !== null">
                       {{ formatPercent(disk.usagePercent) }} använt
                     </span>
+                    <UTooltip
+                      v-if="
+                        disk.mountedAs &&
+                        disk.longhornDisk &&
+                        disk.longhornDisk !== disk.mountedAs
+                      "
+                      :text="`Longhorn-posten heter ${disk.longhornDisk} men Talos-volymen (och därför monteringen) heter ${disk.mountedAs}. Prefixet i Longhorn-namnet styr tagg och schemaläggning, så namnet följer disktypen medan monteringen behåller sitt. Att byta monteringsnamnet kräver att disken töms.`"
+                    >
+                      <UBadge size="sm" color="neutral" variant="subtle">
+                        namn ≠ montering
+                      </UBadge>
+                    </UTooltip>
                   </div>
 
                   <DiskLonghornRow
                     v-if="longhornDiskOf(node, disk)"
                     :disk="longhornDiskOf(node, disk)!"
+                    renamable
                     class="mt-2 ml-1 border-l-2 border-default pl-2"
+                    @rename="openRename(node, longhornDiskOf(node, disk)!)"
                   />
                   <p
                     v-else
@@ -408,7 +506,9 @@ async function copy(text: string, key: string) {
                   :key="disk.name"
                   :disk="disk"
                   standalone
+                  renamable
                   class="rounded-md border border-warning/40 bg-warning/5 p-2"
+                  @rename="openRename(node, disk)"
                 />
               </div>
             </UCard>
@@ -430,12 +530,20 @@ async function copy(text: string, key: string) {
       <template #body>
         <div v-if="selected" class="space-y-4">
           <UAlert
-            v-if="selected.disk.diskType === 'flash'"
+            v-if="flashScheduled"
             color="error"
             variant="subtle"
             icon="i-lucide-octagon-alert"
-            title="Flashminne - bör inte användas som Longhorn-disk"
-            description="USB-stickor har långsam slumpmässig I/O och rebuilds hinner timeouta. Klustret har redan två stickor som är avstängda för schemaläggning. Använd en SSD eller rotationsdisk."
+            title="Flashminne får inte schemaläggas"
+            description="Du har valt ssd eller hdd på en USB-sticka. Namnprefixet styr taggen och allowScheduling, så stickan skulle bli taggad som SSD och få replikor - det var så immich-library och arr-stack-media föll isär. Byt till usb."
+          />
+          <UAlert
+            v-else-if="selected.disk.diskType === 'flash'"
+            color="neutral"
+            variant="subtle"
+            icon="i-lucide-info"
+            title="Flashminne - läggs till som usb"
+            :description="`Volymen blir ${volumeName}: inga taggar och allowScheduling false. USB-stickor har långsam slumpmässig I/O, så de ska inte bära replikor. Byt disk om du vill ha lagring som går att schemalägga.`"
           />
 
           <UAlert
@@ -457,14 +565,15 @@ async function copy(text: string, key: string) {
               <UInput v-model="volumeName" />
             </UFormField>
             <UFormField
-              label="Tagg"
-              help="Styr vilken StorageClass som väljer disken"
+              label="Typ"
+              help="Prefixet styr tagg och schemaläggning"
             >
               <USelect
-                v-model="volumeTag"
+                v-model="volumeKind"
                 :items="[
-                  { label: 'ssd', value: 'ssd' },
-                  { label: 'hdd', value: 'hdd' },
+                  { label: 'ssd - taggas ssd, schemaläggs', value: 'ssd' },
+                  { label: 'hdd - taggas hdd, schemaläggs', value: 'hdd' },
+                  { label: 'usb - inga taggar, ej schemalagd', value: 'usb' },
                 ]"
               />
             </UFormField>
@@ -597,6 +706,135 @@ async function copy(text: string, key: string) {
             :disabled="!volumeName"
           >
             Skapa Talos-patch på GitHub
+          </UButton>
+        </div>
+      </template>
+    </UModal>
+
+    <!-- Byt namn på Longhorn-posten. Bara `spec.disks`-nyckeln byts, aldrig
+         monteringen: den senare kräver att Talos provisionerar om disken. -->
+    <UModal
+      :open="renaming !== null"
+      :title="
+        renaming ? `Byt namn på ${renaming.disk.name} (${renaming.node.name})` : ''
+      "
+      @update:open="
+        (open) => {
+          if (!open) renaming = null
+        }
+      "
+    >
+      <template #body>
+        <div v-if="renaming" class="space-y-4">
+          <UAlert
+            color="neutral"
+            variant="subtle"
+            icon="i-lucide-info"
+            title="Två lager, bara det ena byts här"
+            description="Longhorn-postens namn kan bytas fritt: identiteten är disken UUID i longhorn-disk.cfg, inte namnet, så ingen data rörs - inte ens med replikor på disken. Monteringens namn (/var/mnt/...) lämnas orört; att byta det kräver att Talos provisionerar om disken, alltså att den töms."
+          />
+
+          <div class="grid grid-cols-2 gap-3">
+            <UFormField label="Nuvarande namn">
+              <UInput :model-value="renaming.disk.name" disabled />
+            </UFormField>
+            <UFormField
+              label="Nytt namn"
+              help="Prefixet (ssd-/hdd-/usb-) styr tagg och schemaläggning"
+            >
+              <UInput v-model="renameName" />
+            </UFormField>
+          </div>
+
+          <UAlert
+            v-if="renameConflict"
+            color="error"
+            variant="subtle"
+            icon="i-lucide-octagon-alert"
+            :title="renameConflict"
+          />
+
+          <div class="text-sm text-muted space-y-1">
+            <p>
+              Sökväg <span class="font-mono">{{ renaming.disk.path }}</span>
+              · {{ replicaLabel(renaming.disk.replicaCount) }}
+            </p>
+            <p>
+              Idag: taggar
+              {{ renaming.disk.tags.join(', ') || 'inga' }} ·
+              allowScheduling {{ renaming.disk.allowScheduling }}
+            </p>
+          </div>
+
+          <UAlert
+            v-if="renameChanges.length"
+            color="warning"
+            variant="subtle"
+            icon="i-lucide-alert-triangle"
+            title="Det här ändras utöver namnet"
+            :description="renameChanges.join(' · ')"
+          />
+
+          <UAlert
+            v-if="renameScheduling === 'on'"
+            color="error"
+            variant="subtle"
+            icon="i-lucide-octagon-alert"
+            title="Disken blir schemaläggbar"
+            description="Med ssd-/hdd-prefix får disken en tagg och allowScheduling true, och Longhorn kan lägga nya replikor här. Gör det bara om disken tål det - en USB-sticka gör det inte."
+          />
+          <UAlert
+            v-else-if="renameScheduling === 'off'"
+            color="warning"
+            variant="subtle"
+            icon="i-lucide-circle-pause"
+            title="Disken slutar schemaläggas"
+            description="Nya replikor placeras inte här. Replikor som redan ligger kvar flyttas inte automatiskt - de blir kvar tills de byggs om eller evakueras."
+          />
+
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <p class="text-sm font-medium">
+                Diskposten
+                <span class="text-xs text-muted font-normal">
+                  resources/node-{{ renaming.node.name }}.yaml → spec.disks
+                </span>
+              </p>
+              <UButton
+                size="xs"
+                variant="ghost"
+                :icon="copied === 'rename' ? 'i-lucide-check' : 'i-lucide-copy'"
+                @click="copy(renameBlock, 'rename')"
+              >
+                Kopiera
+              </UButton>
+            </div>
+            <pre class="rounded-md bg-elevated p-3 text-xs overflow-x-auto">{{
+              renameBlock
+            }}</pre>
+          </div>
+
+          <UAlert
+            color="neutral"
+            variant="subtle"
+            icon="i-lucide-git-pull-request"
+            title="Bytet går via GitOps"
+            description="Ersätt den gamla posten med den här i resources/node-<nod>.yaml och committa. Flux applicerar den; att patcha Node-CR:n direkt med kubectl gör att nästa reconcile skriver tillbaka den gamla posten."
+          />
+        </div>
+      </template>
+
+      <template #footer>
+        <div class="flex items-center justify-between w-full">
+          <UButton color="neutral" variant="ghost" @click="renaming = null">
+            Stäng
+          </UButton>
+          <UButton
+            :disabled="!renameName || !!renameConflict"
+            icon="i-lucide-check"
+            @click="copy(renameBlock, 'rename')"
+          >
+            Kopiera diskposten
           </UButton>
         </div>
       </template>
