@@ -731,7 +731,16 @@ const renameScheduling = computed(() => {
             variant="subtle"
             icon="i-lucide-info"
             title="Två lager, bara det ena byts här"
-            description="Longhorn-postens namn kan bytas fritt: identiteten är disken UUID i longhorn-disk.cfg, inte namnet, så ingen data rörs - inte ens med replikor på disken. Monteringens namn (/var/mnt/...) lämnas orört; att byta det kräver att Talos provisionerar om disken, alltså att den töms."
+            description="Longhorn-postens namn är datafritt att byta: identiteten är diskens UUID i longhorn-disk.cfg, inte namnet. Men Longhorns webhook vägrar byta namn på en disk som bär replikor - den måste först stängas av och tömmas, och för enkelreplikerade volymer finns ingen källa att bygga om från. Monteringens namn (/var/mnt/...) lämnas alltid orört: att byta det kräver att Talos provisionerar om disken, alltså att den töms."
+          />
+
+          <UAlert
+            v-if="(renaming?.disk.replicaCount ?? 0) > 0"
+            color="error"
+            variant="subtle"
+            icon="i-lucide-octagon-alert"
+            :title="`Kan inte döpas om: disken bär ${replicaLabel(renaming?.disk.replicaCount ?? 0)}`"
+            description="Longhorn avvisar namnbytet med 'Please disable the disk and remove all replicas and backing images first'. Byt namn först när disken ändå ska tömmas - eller låt namnet stå; det är taggen, inte namnet, som styr schemaläggningen."
           />
 
           <div class="grid grid-cols-2 gap-3">
@@ -830,7 +839,9 @@ const renameScheduling = computed(() => {
             Stäng
           </UButton>
           <UButton
-            :disabled="!renameName || !!renameConflict"
+            :disabled="
+              !renameName || !!renameConflict || (renaming?.disk.replicaCount ?? 0) > 0
+            "
             icon="i-lucide-check"
             @click="copy(renameBlock, 'rename')"
           >
