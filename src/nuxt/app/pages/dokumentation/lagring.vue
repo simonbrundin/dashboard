@@ -351,7 +351,12 @@ Fysisk disk i /dev/disk/by-id/ata-...</pre>
               <h3 class="font-medium">1. Bestäm pool och hitta diskens by-id</h3>
               <p class="text-muted mt-1">
                 En SSD/NVMe blir <code>ssd-N</code> med taggen <code>ssd</code>, en rotationsdisk
-                blir <code>hdd-N</code> med taggen <code>hdd</code>. Läs av disken på noden - inte
+                blir <code>hdd-N</code> med taggen <code>hdd</code>. En USB-sticka blir
+                <code>usb-N</code>: inga taggar och <code>allowScheduling: false</code>, eftersom
+                flash inte ska bära replikor. Prefixet är kontraktet - generatorn
+                (<code>talos/generate-longhorn-nodes.py</code>) och diskvyn sätter tagg och
+                schemaläggning utifrån det, så en sticka som heter <code>ssd-N</code> blir
+                felaktigt schemalagd. Läs av disken på noden - inte
                 på din egen maskin:
               </p>
               <pre class="mt-2 rounded-md bg-elevated p-3 text-xs overflow-x-auto">talosctl -n &lt;NOD-IP&gt; get disks
