@@ -44,9 +44,9 @@ const pools = [
   },
   {
     name: 'cnpg',
-    selector: '(ingen - vilken schemaläggbar disk som helst)',
+    selector: 'ssd',
     replicas: '1',
-    use: 'CloudNativePG. Postgres replikerar själv, så Longhorn-redundansen är onödig.',
+    use: 'CloudNativePG. Postgres replikerar själv, så Longhorn-redundansen är onödig. En Kyverno-policy nekar kluster som pekar på någon annan klass.',
   },
   {
     name: 'longhorn-single-replica',
@@ -55,16 +55,10 @@ const pools = [
     use: 'Engångsvolymer där data är återskapbart.',
   },
   {
-    name: 'longhorn-vault',
-    selector: '(ingen)',
-    replicas: '3',
-    use: 'Äldre klass som inte används. Finns kvar för volymer som redan är skapade med den.',
-  },
-  {
     name: 'longhorn-static',
     selector: '(ingen)',
     replicas: '-',
-    use: 'Handpålagda volymer som redan finns på en disk.',
+    use: 'Sätts av Longhorn själv när en PV/PVC skapas för en volym som redan finns på en disk. Skapas om av longhorn-manager - radera den inte.',
   },
 ]
 
