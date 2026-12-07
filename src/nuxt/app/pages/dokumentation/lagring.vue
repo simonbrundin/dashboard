@@ -352,7 +352,7 @@ Fysisk disk i /dev/disk/by-id/ata-...</pre>
               <p class="text-muted mt-1">
                 En SSD/NVMe blir <code>ssd-N</code> med taggen <code>ssd</code>, en rotationsdisk
                 blir <code>hdd-N</code> med taggen <code>hdd</code>. En USB-sticka blir
-                <code>usb-N</code>: inga taggar och <code>allowScheduling: false</code>, eftersom
+                <code>usb-N</code>: taggen <code>usb</code> och <code>allowScheduling: false</code>, eftersom
                 flash inte ska bära replikor. Prefixet är kontraktet - generatorn
                 (<code>talos/generate-longhorn-nodes.py</code>) och diskvyn sätter tagg och
                 schemaläggning utifrån det, så en sticka som heter <code>ssd-N</code> blir

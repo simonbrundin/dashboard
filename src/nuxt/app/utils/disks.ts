@@ -58,7 +58,7 @@ export const TYPE_SOURCE_LABEL: Record<string, string> = {
 //
 // Prefixet på volymen är kontraktet i infrastructure-repot
 // (talos/generate-longhorn-nodes.py): ssd-* får taggen ssd och schemaläggs,
-// hdd-* får taggen hdd och schemaläggs, usb-* får inga taggar och schemaläggs
+// hdd-* får taggen hdd och schemaläggs, usb-* får taggen usb och schemaläggs
 // aldrig. Vyn måste följa samma kontrakt - annars genererar den filer som
 // generatorn underkänner, eller som schemalägger en USB-sticka.
 
@@ -70,7 +70,7 @@ const DISK_KIND_RULES: Record<
 > = {
   ssd: { tags: ['ssd'], allowScheduling: true },
   hdd: { tags: ['hdd'], allowScheduling: true },
-  usb: { tags: [], allowScheduling: false },
+  usb: { tags: ['usb'], allowScheduling: false },
 }
 
 /** En post i `spec.disks` på en Longhorn Node. */

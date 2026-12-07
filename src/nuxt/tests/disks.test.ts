@@ -90,7 +90,7 @@ test('entryForKind följer namnkonventionen i infrastructure-repot', () => {
   // schemaläggbarhet. usb-* har inga taggar och får aldrig schemaläggas.
   assert.deepEqual(entryForKind('/var/mnt/ssd-1', 'usb'), {
     path: '/var/mnt/ssd-1',
-    tags: [],
+    tags: ['usb'],
     allowScheduling: false,
   })
   assert.deepEqual(entryForKind('/var/mnt/ssd-2', 'ssd'), {
@@ -112,6 +112,8 @@ test('nodeEntryBlock skriver tags bara när det finns några', () => {
       '    usb-1:',
       '      path: /var/mnt/ssd-1',
       '      diskType: filesystem',
+      '      tags:',
+      '        - usb',
       '      allowScheduling: false',
       '      evictionRequested: false',
     ].join('\n'),

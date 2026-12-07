@@ -543,7 +543,7 @@ const renameScheduling = computed(() => {
             variant="subtle"
             icon="i-lucide-info"
             title="Flashminne - läggs till som usb"
-            :description="`Volymen blir ${volumeName}: inga taggar och allowScheduling false. USB-stickor har långsam slumpmässig I/O, så de ska inte bära replikor. Byt disk om du vill ha lagring som går att schemalägga.`"
+            :description="`Volymen blir ${volumeName}: taggen usb och allowScheduling false. USB-stickor har långsam slumpmässig I/O, så de ska inte bära replikor. Byt disk om du vill ha lagring som går att schemalägga.`"
           />
 
           <UAlert
@@ -573,7 +573,7 @@ const renameScheduling = computed(() => {
                 :items="[
                   { label: 'ssd - taggas ssd, schemaläggs', value: 'ssd' },
                   { label: 'hdd - taggas hdd, schemaläggs', value: 'hdd' },
-                  { label: 'usb - inga taggar, ej schemalagd', value: 'usb' },
+                  { label: 'usb - taggas usb, ej schemalagd', value: 'usb' },
                 ]"
               />
             </UFormField>
