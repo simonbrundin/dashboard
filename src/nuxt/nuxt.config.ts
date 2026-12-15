@@ -13,6 +13,11 @@ export default defineNuxtConfig({
     enabled: false,
   },
 
+  colorMode: {
+    preference: 'light',
+    fallback: 'light',
+  },
+
   css: ["~/assets/css/main.css"],
 
   runtimeConfig: {

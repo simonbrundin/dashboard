@@ -119,11 +119,11 @@ const yAxisTicks = computed(() => {
 
 const metricColor = computed(() => {
   switch (selectedMetric.value) {
-    case 'cpu': return 'var(--color-primary-500, #22c55e)'
-    case 'memory': return 'var(--color-secondary-500, #3b82f6)'
-    case 'disk': return 'var(--color-warning-500, #f59e0b)'
-    case 'network': return 'var(--color-error-500, #ef4444)'
-    default: return '#22c55e'
+    case 'cpu': return 'var(--ui-chart-1)'
+    case 'memory': return 'var(--ui-chart-2)'
+    case 'disk': return 'var(--ui-chart-4)'
+    case 'network': return 'var(--ui-error)'
+    default: return 'var(--ui-chart-1)'
   }
 })
 

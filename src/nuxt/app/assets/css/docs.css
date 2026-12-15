@@ -1,0 +1,237 @@
+/*
+ * Typografi för dokumentsidorna (/docs/<repo>/...).
+ *
+ * Innehållet renderas som HTML från markdown, så stilarna kan inte ligga
+ * i scoped CSS i komponenten. Färgerna kommer från Nuxt UIs tokens så att
+ * dokumentationen följer appens tema.
+ */
+
+.docs-content {
+  color: var(--ui-text-muted);
+  font-size: 0.9375rem;
+  line-height: 1.75;
+}
+
+.docs-content > * + * {
+  margin-top: 1.1em;
+}
+
+/* Rubriker */
+
+.docs-content h1 {
+  font-size: 2rem;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  margin-top: 0;
+  color: var(--ui-text-highlighted);
+}
+
+.docs-content h2 {
+  font-size: 1.5rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+  margin-top: 2.2em;
+  padding-top: 1.2em;
+  border-top: 1px solid var(--ui-border);
+  color: var(--ui-text-highlighted);
+}
+
+.docs-content h3 {
+  font-size: 1.125rem;
+  font-weight: 500;
+  margin-top: 1.8em;
+  color: var(--ui-text-highlighted);
+}
+
+.docs-content h4 {
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: var(--ui-text);
+  margin-top: 1.6em;
+}
+
+.docs-content h2:first-child,
+.docs-content h3:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.docs-content :is(h1, h2, h3, h4)[id] {
+  scroll-margin-top: 5rem;
+}
+
+/* Text */
+
+.docs-content p {
+  color: var(--ui-text-muted);
+  max-width: 80ch;
+}
+
+.docs-content strong {
+  color: var(--ui-text-highlighted);
+  font-weight: 600;
+}
+
+.docs-content a {
+  color: var(--port-link);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  transition: color 0.15s ease;
+}
+
+.docs-content a:hover {
+  color: color-mix(in srgb, var(--port-link) 80%, white);
+}
+
+/* Listor */
+
+.docs-content ul,
+.docs-content ol {
+  padding-left: 1.35em;
+  color: var(--ui-text-muted);
+}
+
+.docs-content ul {
+  list-style: disc;
+}
+
+.docs-content ol {
+  list-style: decimal;
+}
+
+.docs-content li {
+  margin-top: 0.4em;
+  max-width: 80ch;
+}
+
+.docs-content li::marker {
+  color: var(--ui-text-dimmed);
+}
+
+.docs-content li > ul,
+.docs-content li > ol {
+  margin-top: 0.4em;
+}
+
+/* Inline-kod */
+
+.docs-content code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  background: var(--ui-bg-muted);
+  border: 1px solid var(--ui-border);
+  border-radius: 0.35rem;
+  padding: 0.1em 0.35em;
+  color: var(--ui-text-highlighted);
+  white-space: nowrap;
+}
+
+/* Kodblock */
+
+.docs-content pre {
+  background: var(--ui-bg-elevated);
+  border: 1px solid var(--ui-border);
+  border-radius: 0.5rem;
+  padding: 1rem 1.1rem;
+  overflow-x: auto;
+  font-size: 0.8125rem;
+  line-height: 1.65;
+}
+
+.docs-content pre code {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: var(--ui-text-muted);
+  white-space: pre;
+}
+
+/* Tabeller */
+
+.docs-content table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.875rem;
+  border: 1px solid var(--ui-border);
+  border-radius: 0.5rem;
+  overflow: hidden;
+}
+
+.docs-content thead {
+  background: var(--ui-bg-muted);
+}
+
+.docs-content th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--ui-text-highlighted);
+  padding: 0.6rem 0.85rem;
+  border-bottom: 1px solid var(--ui-border);
+  white-space: nowrap;
+}
+
+.docs-content td {
+  padding: 0.6rem 0.85rem;
+  border-bottom: 1px solid var(--ui-border);
+  color: var(--ui-text-muted);
+  vertical-align: top;
+}
+
+.docs-content tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.docs-content td code {
+  white-space: nowrap;
+}
+
+/* Citat */
+
+.docs-content blockquote {
+  border-left: 3px solid var(--port-link);
+  background: color-mix(in srgb, var(--port-link) 7%, transparent);
+  border-radius: 0 0.5rem 0.5rem 0;
+  padding: 0.75rem 1rem;
+  color: var(--ui-text-muted);
+}
+
+.docs-content blockquote p {
+  color: inherit;
+}
+
+/* Linjer */
+
+.docs-content hr {
+  border: 0;
+  border-top: 1px solid var(--ui-border);
+  margin: 2.2em 0;
+}
+
+/* Mermaid-diagram */
+
+.docs-content .mermaid {
+  background: var(--ui-bg-elevated);
+  border: 1px solid var(--ui-border);
+  border-radius: 0.5rem;
+  padding: 1.25rem;
+  overflow-x: auto;
+  text-align: center;
+}
+
+.docs-content .mermaid svg {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Bilder */
+
+.docs-content img {
+  border-radius: 0.5rem;
+  border: 1px solid var(--ui-border);
+  max-width: 100%;
+  height: auto;
+}

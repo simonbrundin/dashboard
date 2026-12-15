@@ -74,9 +74,9 @@ const formattedIntervalEnd = computed(() => {
 // Färg baserat på procent
 const progressColor = computed(() => {
   const pct = currentPercentage.value
-  if (pct > 50) return 'var(--ui-primary)'
-  if (pct > 20) return 'orange'
-  return 'red'
+  if (pct > 50) return 'var(--port-link)'
+  if (pct > 20) return 'var(--ui-warning)'
+  return 'var(--ui-error)'
 })
 </script>
 
@@ -87,7 +87,7 @@ const progressColor = computed(() => {
         <div class="flex items-center gap-3">
           <UIcon
             name="i-simple-icons-minimax"
-            class="size-5 text-[#24c8a8]"
+            class="size-5 text-[#29c7d1]"
           />
           <div>
             <p class="text-xs text-muted">
