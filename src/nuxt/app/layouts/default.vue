@@ -103,7 +103,7 @@ const links: NavigationMenuItem[] = [
   {
     label: 'Lagring',
     icon: 'i-lucide-database',
-    to: '/dokumentation/lagring',
+    to: '/docs/dashboard/lagring',
     onSelect: close
   },
   {
