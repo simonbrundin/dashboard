@@ -25,6 +25,8 @@
     "@vueuse/core": "^14.4.0",
     "@vueuse/nuxt": "^14.4.0",
     "date-fns": "^4.4.0",
+    "marked": "^18.4.1",
+    "mermaid": "^12.4.1",
     "nuxt": "^4.7.0",
     "pg": "^8.23.1",
     "postgres": "^3.4.9",
