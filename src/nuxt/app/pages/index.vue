@@ -86,8 +86,19 @@ const columns = computed(() => [
   widgets.value.filter(widget => widget.position % 2 === 1)
 ])
 
+/**
+ * Redigeringsläge: först när det är på går korten att dra. Som "redigera
+ * hemskärm" på mobilen - ett medvetet läge, så att ett kort aldrig flyttas
+ * av misstag när man klickar runt i dashboarden.
+ */
+const editing = ref(false)
 const draggedId = ref<string | null>(null)
 const dropTargetId = ref<string | null>(null)
+
+function toggleEditing() {
+  editing.value = !editing.value
+  if (!editing.value) resetDrag()
+}
 
 /** Knappar och fält ska gå att klicka i utan att kortet börjar dras. */
 function isInteractiveTarget(target: EventTarget | null): boolean {
@@ -96,7 +107,7 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
 }
 
 function startDrag(event: DragEvent, id: string) {
-  if (isInteractiveTarget(event.target)) {
+  if (!editing.value || isInteractiveTarget(event.target)) {
     event.preventDefault()
     return
   }
@@ -109,7 +120,7 @@ function startDrag(event: DragEvent, id: string) {
 }
 
 function dragOver(id: string) {
-  if (!draggedId.value || draggedId.value === id) return
+  if (!editing.value || !draggedId.value || draggedId.value === id) return
   dropTargetId.value = id
 }
 
@@ -122,7 +133,7 @@ function dragLeave(event: DragEvent, id: string) {
 }
 
 function drop(id: string) {
-  if (draggedId.value) {
+  if (editing.value && draggedId.value) {
     savedOrder.value = moveWidget(
       normalizeWidgetOrder(savedOrder.value, WIDGET_IDS),
       draggedId.value,
@@ -137,6 +148,13 @@ function resetDrag() {
   draggedId.value = null
   dropTargetId.value = null
 }
+
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && editing.value) toggleEditing()
+}
+
+onMounted(() => window.addEventListener('keydown', onKeydown))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 </script>
 
 <template>
@@ -146,36 +164,61 @@ function resetDrag() {
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
+        <template #right>
+          <UButton
+            :icon="editing ? 'i-lucide-check' : 'i-lucide-layout-grid'"
+            :label="editing ? 'Klar' : 'Anpassa'"
+            :color="editing ? 'primary' : 'neutral'"
+            :variant="editing ? 'solid' : 'ghost'"
+            :aria-pressed="editing"
+            @click="toggleEditing()"
+          />
+        </template>
       </UDashboardNavbar>
     </template>
 
     <template #body>
-      <div class="flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start home-content">
+      <div class="flex flex-col gap-4">
         <div
-          v-for="(column, columnIndex) in columns"
-          :key="columnIndex"
-          class="flex flex-col gap-4 max-lg:contents"
+          v-if="editing"
+          class="flex items-center gap-2 text-sm text-muted"
         >
+          <UIcon name="i-lucide-move" class="size-4 shrink-0" />
+          Dra och släpp korten för att ändra ordning. Klicka på Klar när du är nöjd.
+        </div>
+        <div class="flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start home-content">
           <div
-            v-for="widget in column"
-            :key="widget.id"
-            class="widget"
-            :class="{
-              'widget--dragging': draggedId === widget.id,
-              'widget--drop-target': dropTargetId === widget.id
-            }"
-            :style="{ order: widget.position }"
-            draggable="true"
-            @dragstart="startDrag($event, widget.id)"
-            @dragend="resetDrag"
-            @dragover.prevent="dragOver(widget.id)"
-            @dragleave="dragLeave($event, widget.id)"
-            @drop.prevent="drop(widget.id)"
+            v-for="(column, columnIndex) in columns"
+            :key="columnIndex"
+            class="flex flex-col gap-4 max-lg:contents"
           >
-            <span class="widget-handle" :title="`Dra för att flytta ${widget.title}`">
-              <UIcon name="i-lucide-grip-horizontal" class="size-4" />
-            </span>
-            <component :is="widget.component" />
+            <div
+              v-for="widget in column"
+              :key="widget.id"
+              class="widget"
+              :class="{
+                'widget--editing': editing,
+                'widget--dragging': editing && draggedId === widget.id,
+                'widget--drop-target': editing && dropTargetId === widget.id
+              }"
+              :style="{ order: widget.position }"
+              :draggable="editing ? 'true' : 'false'"
+              @dragstart="startDrag($event, widget.id)"
+              @dragend="resetDrag"
+              @dragover.prevent="dragOver(widget.id)"
+              @dragleave="dragLeave($event, widget.id)"
+              @drop.prevent="drop(widget.id)"
+            >
+              <span
+                class="widget-handle"
+                :title="`Dra för att flytta ${widget.title}`"
+              >
+                <UIcon name="i-lucide-grip-horizontal" class="size-4" />
+              </span>
+              <div class="widget-content">
+                <component :is="widget.component" />
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -200,19 +243,29 @@ function resetDrag() {
 
 .widget {
   position: relative;
-  cursor: grab;
   transition: opacity 0.15s ease;
 }
 
-.widget--dragging {
+.widget--editing {
+  cursor: grab;
+  user-select: none;
+  border-radius: var(--ui-radius, 0.5rem);
+  outline: 1px dashed var(--ui-border);
+  outline-offset: 4px;
+}
+
+/* I redigeringsläget är korten inte klickbara - hela kortet går att dra. */
+.widget--editing .widget-content {
+  pointer-events: none;
+}
+
+.widget--editing.widget--dragging {
   cursor: grabbing;
   opacity: 0.4;
 }
 
-.widget--drop-target {
-  border-radius: var(--ui-radius, 0.5rem);
+.widget--editing.widget--drop-target {
   outline: 2px dashed var(--ui-primary);
-  outline-offset: 4px;
 }
 
 .widget-handle {
@@ -228,11 +281,13 @@ function resetDrag() {
   background: var(--ui-bg);
   color: var(--ui-text-muted);
   opacity: 0;
+  pointer-events: none;
   transition: opacity 0.15s ease;
 }
 
-.widget:hover .widget-handle,
-.widget--dragging .widget-handle {
+.widget--editing .widget-handle,
+.widget--editing.widget--dragging .widget-handle {
   opacity: 1;
+  pointer-events: auto;
 }
 </style>
