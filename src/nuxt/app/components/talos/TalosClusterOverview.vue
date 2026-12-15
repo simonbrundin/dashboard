@@ -9,6 +9,7 @@ interface ClusterStats {
   workers: number
   totalCpu: number
   totalMemory: number
+  totalMemoryUsed: number
 }
 
 const { data, pending, refresh } = await useAsyncData<{ nodes: TalosNode[] }>(
@@ -34,6 +35,7 @@ const stats = computed<ClusterStats>(() => {
     workers: workers.length,
     totalCpu: online.reduce((sum, n) => sum + (n.resources?.cpuCores || 0), 0),
     totalMemory: online.reduce((sum, n) => sum + (n.resources?.memoryTotal || 0), 0),
+    totalMemoryUsed: online.reduce((sum, n) => sum + (n.resources?.memoryUsed || 0), 0),
   }
 })
 
@@ -41,15 +43,39 @@ const healthPercent = computed(() => {
   if (stats.value.totalNodes === 0) return 100
   return Math.round((stats.value.onlineNodes / stats.value.totalNodes) * 100)
 })
+
+const memoryUsage = computed(() => {
+  if (stats.value.totalMemory === 0) return 0
+  return Math.round((stats.value.totalMemoryUsed / stats.value.totalMemory) * 100)
+})
 </script>
 
 <template>
-  <UCard>
+  <UCard :ui="{ header: 'px-4 py-2.5', body: 'p-0 sm:p-0', footer: 'px-4 py-2' }">
     <template #header>
-      <div class="flex items-center justify-between w-full">
-        <div class="flex items-center gap-2">
-          <UIcon name="i-lucide-server" class="size-4" />
-          <span class="font-medium">Talos Cluster</span>
+      <div class="flex items-center justify-between w-full gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <UIcon name="i-lucide-server" class="size-4 shrink-0" />
+          <span class="font-medium truncate">Talos Cluster</span>
+          <UBadge
+            :color="stats.offlineNodes > 0 ? 'warning' : 'success'"
+            variant="subtle"
+            size="sm"
+          >
+            <UIcon
+              :name="stats.offlineNodes > 0 ? 'i-lucide-alert-triangle' : 'i-lucide-check-circle'"
+              class="size-3 mr-1"
+            />
+            {{ healthPercent }}% Healthy
+          </UBadge>
+          <UBadge
+            v-if="stats.offlineNodes > 0"
+            color="warning"
+            variant="subtle"
+            size="sm"
+          >
+            {{ stats.offlineNodes }} node{{ stats.offlineNodes > 1 ? 's' : '' }} offline
+          </UBadge>
         </div>
         <UButton
           variant="ghost"
@@ -63,98 +89,74 @@ const healthPercent = computed(() => {
       </div>
     </template>
 
-    <div v-if="pending" class="flex items-center justify-center py-8">
-      <UIcon name="i-lucide-loader" class="size-6 animate-spin text-muted" />
+    <div v-if="pending" class="flex items-center justify-center py-4">
+      <UIcon name="i-lucide-loader" class="size-5 animate-spin text-muted" />
     </div>
 
-    <div v-else class="space-y-4">
-      <!-- Health indicator -->
-      <div class="text-center">
-        <div class="relative inline-flex items-center justify-center">
-          <svg class="w-24 h-24 transform -rotate-90">
-            <circle
-              cx="48"
-              cy="48"
-              r="40"
-              stroke="currentColor"
-              stroke-width="8"
-              fill="none"
-              class="text-muted/20"
-            />
-            <circle
-              cx="48"
-              cy="48"
-              r="40"
-              stroke="currentColor"
-              stroke-width="8"
-              fill="none"
-              :class="stats.offlineNodes > 0 ? 'text-warning' : 'text-success'"
-              :stroke-dasharray="`${healthPercent * 2.51} 251`"
-              stroke-linecap="round"
-            />
-          </svg>
-          <div class="absolute inset-0 flex items-center justify-center">
-            <div class="text-center">
-              <span class="text-2xl font-bold">{{ healthPercent }}%</span>
-              <div class="text-xs text-muted">Healthy</div>
-            </div>
-          </div>
+    <!-- Stats -->
+    <div v-else class="px-4 py-3 space-y-2">
+      <dl class="grid grid-cols-2 gap-x-6 gap-y-1.5 text-sm sm:grid-cols-3">
+        <div class="flex items-center justify-between gap-2">
+          <dt class="text-muted">Total Nodes</dt>
+          <dd class="font-semibold tabular-nums">{{ stats.totalNodes }}</dd>
         </div>
-      </div>
-
-      <!-- Stats grid -->
-      <div class="grid grid-cols-2 gap-3">
-        <div class="p-3 rounded bg-muted/50 text-center">
-          <div class="text-2xl font-bold">{{ stats.totalNodes }}</div>
-          <div class="text-xs text-muted">Total Nodes</div>
+        <div class="flex items-center justify-between gap-2">
+          <dt class="text-muted">Online</dt>
+          <dd class="font-semibold tabular-nums text-success">{{ stats.onlineNodes }}</dd>
         </div>
-        <div class="p-3 rounded bg-muted/50 text-center">
-          <div class="text-2xl font-bold text-success">{{ stats.onlineNodes }}</div>
-          <div class="text-xs text-muted">Online</div>
+        <div class="flex items-center justify-between gap-2">
+          <dt class="text-muted">Control Planes</dt>
+          <dd class="font-semibold tabular-nums text-primary">{{ stats.controlPlanes }}</dd>
         </div>
-        <div class="p-3 rounded bg-muted/50 text-center">
-          <div class="text-2xl font-bold text-primary">{{ stats.controlPlanes }}</div>
-          <div class="text-xs text-muted">Control Planes</div>
+        <div class="flex items-center justify-between gap-2">
+          <dt class="text-muted">Workers</dt>
+          <dd class="font-semibold tabular-nums text-secondary">{{ stats.workers }}</dd>
         </div>
-        <div class="p-3 rounded bg-muted/50 text-center">
-          <div class="text-2xl font-bold text-secondary">{{ stats.workers }}</div>
-          <div class="text-xs text-muted">Workers</div>
-        </div>
-      </div>
-
-      <!-- Resources -->
-      <div class="space-y-2 pt-2 border-t">
-        <div class="flex items-center justify-between text-sm">
-          <span class="flex items-center gap-2">
-            <UIcon name="i-lucide-cpu" class="size-4" />
+        <div class="flex items-center justify-between gap-2">
+          <dt class="flex items-center gap-1.5 text-muted">
+            <UIcon name="i-lucide-cpu" class="size-3.5" />
             CPU Cores
-          </span>
-          <span class="font-medium">{{ stats.totalCpu }}</span>
+          </dt>
+          <dd class="font-semibold tabular-nums">{{ stats.totalCpu }}</dd>
         </div>
-        <div class="flex items-center justify-between text-sm">
-          <span class="flex items-center gap-2">
-            <UIcon name="i-lucide-memory-stick" class="size-4" />
+        <div class="flex items-center justify-between gap-2">
+          <dt class="flex items-center gap-1.5 text-muted">
+            <UIcon name="i-lucide-memory-stick" class="size-3.5" />
             Total Memory
+          </dt>
+          <dd class="font-semibold tabular-nums">{{ stats.totalMemory.toFixed(1) }} GB</dd>
+        </div>
+      </dl>
+
+      <!-- Memory usage -->
+      <div class="space-y-1">
+        <div class="flex items-center justify-between text-xs">
+          <span class="text-muted">Memory Usage</span>
+          <span class="tabular-nums">
+            <span :class="memoryUsage > 80 ? 'text-error' : memoryUsage > 60 ? 'text-warning' : ''">
+              {{ memoryUsage }}%
+            </span>
+            ({{ stats.totalMemoryUsed.toFixed(1) }} GB)
           </span>
-          <span class="font-medium">{{ stats.totalMemory.toFixed(1) }} GB</span>
         </div>
+        <UProgress
+          :model-value="memoryUsage"
+          :max="100"
+          :color="memoryUsage > 80 ? 'error' : memoryUsage > 60 ? 'warning' : 'primary'"
+          size="sm"
+        />
       </div>
-
-      <!-- Offline nodes warning -->
-      <div v-if="stats.offlineNodes > 0" class="p-3 rounded bg-warning/10 text-warning text-sm">
-        <div class="flex items-center gap-2">
-          <UIcon name="i-lucide-alert-triangle" class="size-4" />
-          <span>{{ stats.offlineNodes }} node{{ stats.offlineNodes > 1 ? 's' : '' }} offline</span>
-        </div>
-      </div>
-
-      <!-- View cluster link -->
-      <UButton to="/talos/cluster" variant="outline" block>
-        View Cluster
-        <template #trailing>
-          <UIcon name="i-lucide-arrow-right" class="size-4" />
-        </template>
-      </UButton>
     </div>
+
+    <template #footer>
+      <div class="flex justify-end">
+        <UButton to="/talos/cluster" variant="ghost" size="xs">
+          View Cluster
+          <template #trailing>
+            <UIcon name="i-lucide-arrow-right" class="size-3.5" />
+          </template>
+        </UButton>
+      </div>
+    </template>
   </UCard>
 </template>
