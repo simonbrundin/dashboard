@@ -1,49 +1,100 @@
 <script setup lang="ts">
-import type { NavigationMenuItem } from '@nuxt/ui'
+useHead({
+  title: 'Inställningar | Dashboard'
+})
 
-const links = [[{
-  label: 'General',
-  icon: 'i-lucide-user',
-  to: '/settings',
-  exact: true
-}, {
-  label: 'Members',
-  icon: 'i-lucide-users',
-  to: '/settings/members'
-}, {
-  label: 'Notifications',
-  icon: 'i-lucide-bell',
-  to: '/settings/notifications'
-}, {
-  label: 'Security',
-  icon: 'i-lucide-shield',
-  to: '/settings/security'
-}], [{
-  label: 'Documentation',
-  icon: 'i-lucide-book-open',
-  to: 'https://ui.nuxt.com/docs/getting-started/installation/nuxt',
-  target: '_blank'
-}]] satisfies NavigationMenuItem[][]
+type ThemePreference = 'light' | 'dark' | 'system'
+
+const colorMode = useColorMode()
+
+const themeOptions: {
+  value: ThemePreference
+  label: string
+  description: string
+  icon: string
+}[] = [
+  {
+    value: 'light',
+    label: 'Ljust',
+    description: 'Ljus bakgrund med mörk text.',
+    icon: 'i-lucide-sun'
+  },
+  {
+    value: 'dark',
+    label: 'Mörkt',
+    description: 'Mörk bakgrund med ljus text.',
+    icon: 'i-lucide-moon'
+  },
+  {
+    value: 'system',
+    label: 'System',
+    description: 'Följer systemets inställning.',
+    icon: 'i-lucide-monitor'
+  }
+]
+
+const selected = computed(() => colorMode.preference as ThemePreference)
+
+function setTheme(value: ThemePreference) {
+  colorMode.preference = value
+}
 </script>
 
 <template>
-  <UDashboardPanel id="settings" :ui="{ body: 'lg:py-12' }">
+  <UDashboardPanel id="settings">
     <template #header>
-      <UDashboardNavbar title="Settings">
+      <UDashboardNavbar title="Inställningar">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
       </UDashboardNavbar>
-
-      <UDashboardToolbar>
-        <!-- NOTE: The `-mx-1` class is used to align with the `DashboardSidebarCollapse` button here. -->
-        <UNavigationMenu :items="links" highlight class="-mx-1 flex-1" />
-      </UDashboardToolbar>
     </template>
 
     <template #body>
-      <div class="flex flex-col gap-4 sm:gap-6 lg:gap-12 w-full lg:max-w-2xl mx-auto">
-        <NuxtPage />
+      <div class="mx-auto flex w-full max-w-2xl flex-col gap-4">
+        <UCard>
+          <template #header>
+            <div>
+              <h2 class="font-medium text-highlighted">
+                Utseende
+              </h2>
+              <p class="mt-0.5 text-sm text-muted">
+                Välj hur dashboarden ska se ut. Valet sparas i den här webbläsaren.
+              </p>
+            </div>
+          </template>
+
+          <div class="grid gap-3 sm:grid-cols-3">
+            <button
+              v-for="option in themeOptions"
+              :key="option.value"
+              type="button"
+              :aria-pressed="selected === option.value"
+              class="flex cursor-pointer flex-col items-start gap-1.5 rounded-lg border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              :class="selected === option.value
+                ? 'border-primary bg-elevated'
+                : 'border-default hover:border-accented hover:bg-elevated/50'"
+              @click="setTheme(option.value)"
+            >
+              <span class="flex w-full items-center justify-between gap-2">
+                <span class="flex items-center gap-2 text-sm font-medium text-highlighted">
+                  <UIcon
+                    :name="option.icon"
+                    class="size-4"
+                    :class="selected === option.value ? 'text-primary' : 'text-muted'"
+                  />
+                  {{ option.label }}
+                </span>
+                <UIcon
+                  v-if="selected === option.value"
+                  name="i-lucide-check"
+                  class="size-4 text-primary"
+                />
+              </span>
+              <span class="text-xs text-muted">{{ option.description }}</span>
+            </button>
+          </div>
+        </UCard>
       </div>
     </template>
   </UDashboardPanel>

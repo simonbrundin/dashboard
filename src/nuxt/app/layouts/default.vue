@@ -2,13 +2,6 @@
 import type { NavigationMenuItem } from '@nuxt/ui'
 
 const open = ref(false)
-const colorMode = useColorMode()
-
-const isDark = computed(() => colorMode.value === 'dark')
-
-function toggleTheme() {
-  colorMode.preference = isDark.value ? 'light' : 'dark'
-}
 
 function close() {
   open.value = false
@@ -112,6 +105,16 @@ const links: NavigationMenuItem[] = [
     icon: 'i-lucide-database',
     to: '/dokumentation/lagring',
     onSelect: close
+  },
+  {
+    label: 'System',
+    type: 'label'
+  },
+  {
+    label: 'Inställningar',
+    icon: 'i-lucide-settings',
+    to: '/settings',
+    onSelect: close
   }
 ]
 
@@ -145,7 +148,6 @@ const groups = computed(() => [{
       collapsible
       resizable
       class="port-sidebar bg-muted"
-      :ui="{ footer: 'lg:border-t lg:border-default' }"
     >
       <template #header="{ collapsed }">
         <NuxtLink
@@ -181,20 +183,6 @@ const groups = computed(() => [{
         />
       </template>
 
-      <template #footer="{ collapsed }">
-        <UButton
-          :icon="isDark ? 'i-lucide-sun' : 'i-lucide-moon'"
-          color="neutral"
-          variant="ghost"
-          size="sm"
-          :square="collapsed"
-          :block="!collapsed"
-          class="justify-start text-muted"
-          @click="toggleTheme"
-        >
-          <span v-if="!collapsed">{{ isDark ? 'Ljust tema' : 'Mörkt tema' }}</span>
-        </UButton>
-      </template>
     </UDashboardSidebar>
 
     <UDashboardSearch :groups="groups" />
