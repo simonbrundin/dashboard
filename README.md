@@ -124,6 +124,28 @@ klienten hämtar valfri ikon från Iconify.
 
 De lokala namnlistorna (som används för featured-ikoner, snabba lucide/simple-icons-träffar och som fallback när Iconify-sökningen inte svarar) genereras av `scripts/generate-catalog-icons.mjs`; kör om skriptet när `@iconify-json`-paketen uppgraderas.
 
+## DORA metrics (/dora)
+
+Sidan `/dora` visar de fyra DORA-måtten per applikation som deployas av
+Flux, över de senaste 30 dagarna:
+
+- **Deployment frequency** - commits som ändrar kustomizationens
+  produktionskatalog.
+- **Lead time for changes** - från första commit i käll-PR:en till den
+  produktionsdeployment som kör ändringen (median).
+- **Change failure rate** - andel deployments som fått Flux
+  health-check/reconciliation-fel eller rullats tillbaka av en revert-commit.
+- **Mean time to restore** - median tid från felande deployment till nästa
+  lyckade deployment för samma app.
+
+Allt läses live från Flux, Kubernetes och GitHub och cachas i 10 minuter.
+Inget sparas i dashboardens databas. Kräver `NUXT_GITHUB_TOKEN` (dev: sätt den
+i `environments/dev/.env` och kör `environments/dev/create-dev-secrets.sh`);
+utan token visas en varning i stället för ofullständiga mått. Källcommit för en
+image-deployment tas från bot-PR:ens body/diff (`Build:`, image-tagg eller
+`newTag`); för repon med digest-baserade images utan commit-referens används
+den senaste icke-bot-commiten före deploy-commiten som approximation.
+
 ## Utvecklingsmiljö
 
 Dev-miljön körs i det delade Kind-klustret från `~/repos/devenv` - samma
@@ -167,6 +189,5 @@ npm/yarn/pnpm.
 ## Idéer
 
 - Få med Flux status
-- Få med DORA metrics per applikation
 - Få med Talos status
 - Få med Longhorn status
