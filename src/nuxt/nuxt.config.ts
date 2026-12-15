@@ -3,6 +3,11 @@ export default defineNuxtConfig({
   modules: ["@nuxt/ui", "@vueuse/nuxt", "@nuxt/eslint"],
 
   icon: {
+    // Alla Iconify-ikoner (Nuxt Icons): SSR läser bara den lokala samlingen
+    // (lucide/simple-icons) så en långsam CDN aldrig kan blockera SSR;
+    // klienten hämtar övriga ikoner från Iconify. Det var precis det här
+    // som orsakade 504-incidenten 2026-11-27 när hela serverbundlen saknades.
+    provider: { server: "server", client: "iconify" },
     fallbackToApi: false,
     serverBundle: {
       collections: ["lucide", "simple-icons"],

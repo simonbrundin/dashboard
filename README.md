@@ -77,6 +77,53 @@ flowchart LR
 - Deployments: Flux `status.history` ger reconciliations-historik, och
   varje commit kopplas till den PR som mergades.
 
+## Tjänstekatalogen (/katalog)
+
+Sidan `/katalog` är en tjänstekatalog enligt IDP-modellen (Backstage): varje
+tjänst är en Component med ägare, typ, livscykel, system, taggar, länkar,
+beroenden och live-status. Allt läses live - enda undantaget är ikoner som
+valts i UI:t, som sparas som overrides i dashboardens databas (`catalog_icons`):
+
+- Flux (kustomizations + gitrepositories) ger tjänsterna och deras status.
+  Kustomizationer som synkar `infrastructure` visas som typ `platform`,
+  medan preview-kustomizationer inte blir egna tjänster.
+- Kubernetes (namespaces, deployments, httproutes) ger URL:er, workload-hälsa
+  och antal preview-miljöer.
+- CloudNativePG (`clusters.postgresql.cnpg.io`) ger databasberoenden.
+- GitHub (repos) ger beskrivning, språk, topics och repo-länkar. Repon som
+  inte deployas av Flux visas under "Komponenter utanför driften".
+
+Metadata kan överstyras per tjänst med annotationer (eller labels) under
+`idp.simonbrundin.com/` på Flux-kustomizationen eller på namespace:t:
+
+| Nyckel | Betydelse | Standard |
+|---|---|---|
+| `owner` | Ägare/team | GitHub-ägaren (eller `platform` för infrastructure) |
+| `system` | System som tjänsten hör till | `apps` / `platform` / `repos` |
+| `lifecycle` | `production`, `experimental` eller `deprecated` | `production` (arkiverat repo blir `deprecated`) |
+| `type` | `service`, `website`, `library`, `tool`, `platform`, `other` | `service` / `platform` |
+| `tier` | Siffra, t.ex. `1` | – |
+| `icon` | Ikon för tjänsten: Lucide-namn (`rocket`), `i-lucide-rocket` eller valfritt Iconify-namn som `material-symbols:rocket`/`mdi:home` | Sparad override från UI:t, annars typbaserad standardikon |
+| `tags` | Kommaseparerade taggar (läggs till repots topics) | Repots topics |
+| `depends-on` | Kommaseparerade komponentnamn | Flux `dependsOn` + CNPG-kluster |
+| `description` | Beskrivning | Repots beskrivning |
+| `docs`, `runbook` | URL:er till dokumentation/runbook | – |
+
+Klicka på en ikon i katalogen för att söka bland alla ikoner i Nuxt Icons
+(Iconify) och spara ett nytt val (eller återställa standardikonen). Valet sparas
+i databasen och vinner över `idp.simonbrundin.com/icon`-annotationen; tar du
+bort valet (Återställ standard) gäller annotationen respektive standardikonen
+igen.
+
+Sökningen går mot Iconifys sök-API (`api.iconify.design/search`) och faller
+tillbaka på de lokalt genererade lucide/simple-icons-listorna om API:t inte
+svarar. Ikonrenderingen är konfigurerad med
+`provider: { server: "server", client: "iconify" }`: SSR läser bara den lokala
+samlingen (så en långsam CDN kan aldrig blockera SSR som 504-incidenten) och
+klienten hämtar valfri ikon från Iconify.
+
+De lokala namnlistorna (som används för featured-ikoner, snabba lucide/simple-icons-träffar och som fallback när Iconify-sökningen inte svarar) genereras av `scripts/generate-catalog-icons.mjs`; kör om skriptet när `@iconify-json`-paketen uppgraderas.
+
 ## Utvecklingsmiljö
 
 Dev-miljön körs i det delade Kind-klustret från `~/repos/devenv` - samma

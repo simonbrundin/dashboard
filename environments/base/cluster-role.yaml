@@ -54,3 +54,7 @@ rules:
   - apiGroups: ["longhorn.io"]
     resources: ["nodes", "replicas", "volumes"]
     verbs: ["get", "list"]
+  # Tjänstekatalogen: CloudNativePG-kluster blir databasberoenden per tjänst.
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["clusters"]
+    verbs: ["get", "list"]

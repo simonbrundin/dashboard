@@ -120,3 +120,15 @@ CREATE TABLE IF NOT EXISTS talos_upgrade_runs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_talos_upgrade_runs_started ON talos_upgrade_runs(started_at DESC);
+
+-- Ikoner som valts i tjänstekatalogen (/katalog). En rad per komponent
+-- (component_id = komponentens id i katalogen, t.ex. flux-system/dashboard).
+-- Katalogens metadata i Kubernetes/Git är fortfarande standard; den här
+-- tabellen är en override från UI:t. Appen skapar tabellen själv om den
+-- saknas (server/utils/catalogIcons.ts), men den ska finnas här så att
+-- Atlas äger schemat i prod.
+CREATE TABLE IF NOT EXISTS catalog_icons (
+    component_id TEXT PRIMARY KEY,
+    icon VARCHAR(100) NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

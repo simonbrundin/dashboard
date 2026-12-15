@@ -1,0 +1,477 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import {
+  buildCatalog,
+  isPreviewKustomization,
+  normalizeIconName,
+  type CatalogKustomization,
+  type CatalogSources,
+  type GitHubRepositoryInput,
+} from '../server/utils/catalog.ts'
+
+function sources(overrides: Partial<CatalogSources> = {}): CatalogSources {
+  return {
+    generatedAt: '2026-12-15T12:00:00.000Z',
+    kustomizations: [],
+    gitRepositories: [],
+    routes: [],
+    deployments: [],
+    namespaces: [],
+    databases: [],
+    repositories: [],
+    ...overrides,
+  }
+}
+
+function kustomization(
+  name: string,
+  overrides: {
+    labels?: Record<string, string>
+    annotations?: Record<string, string>
+    spec?: CatalogKustomization['spec']
+    status?: CatalogKustomization['status']
+  } = {},
+): CatalogKustomization {
+  return {
+    metadata: {
+      name,
+      namespace: 'flux-system',
+      labels: overrides.labels,
+      annotations: overrides.annotations,
+    },
+    spec: {
+      sourceRef: { kind: 'GitRepository', name },
+      ...overrides.spec,
+    },
+    status: {
+      conditions: [{ type: 'Ready', status: 'True' }],
+      ...overrides.status,
+    },
+  }
+}
+
+function githubRepo(
+  overrides: Partial<GitHubRepositoryInput> & { name: string; fullName: string },
+): GitHubRepositoryInput {
+  return {
+    description: null,
+    url: `https://github.com/${overrides.fullName}`,
+    private: false,
+    archived: false,
+    fork: false,
+    language: null,
+    defaultBranch: 'main',
+    owner: overrides.fullName.split('/')[0] ?? null,
+    pushedAt: null,
+    topics: [],
+    homepage: null,
+    ...overrides,
+  }
+}
+
+test('bygger en tjänst av Flux, Kubernetes och GitHub', () => {
+  const overview = buildCatalog(sources({
+    kustomizations: [
+      kustomization('dashboard', {
+        spec: {
+          sourceRef: { kind: 'GitRepository', name: 'dashboard' },
+          targetNamespace: 'dashboard',
+          path: 'environments/production',
+        },
+        status: {
+          lastAppliedRevision: 'main@sha1:abc1234',
+          conditions: [{ type: 'Ready', status: 'True' }],
+          inventory: {
+            entries: [
+              { id: 'dashboard_dashboard-app_apps_Deployment' },
+              { id: 'dashboard_dashboard-route_gateway.networking.k8s.io_HTTPRoute' },
+            ],
+          },
+          history: [
+            { lastReconciled: '2026-12-15T11:50:00Z', lastReconciledStatus: 'ReconciliationSucceeded' },
+          ],
+        },
+      }),
+    ],
+    gitRepositories: [
+      {
+        metadata: { name: 'dashboard', namespace: 'flux-system' },
+        spec: { url: 'ssh://git@github.com/simonbrundin/dashboard', ref: { branch: 'main' } },
+      },
+    ],
+    routes: [
+      { metadata: { name: 'dashboard-route', namespace: 'dashboard' }, spec: { hostnames: ['dashboard.simonbrundin.com'] } },
+    ],
+    deployments: [
+      { metadata: { name: 'dashboard-app', namespace: 'dashboard' }, spec: { replicas: 1 }, status: { readyReplicas: 1 } },
+    ],
+    repositories: [
+      githubRepo({
+        name: 'dashboard',
+        fullName: 'simonbrundin/dashboard',
+        description: 'Dashboard',
+        url: 'https://github.com/simonbrundin/dashboard',
+        private: true,
+        language: 'TypeScript',
+        pushedAt: '2026-12-15T10:00:00Z',
+        topics: ['dashboard', 'homelab'],
+      }),
+    ],
+  }))
+
+  assert.equal(overview.generatedAt, '2026-12-15T12:00:00.000Z')
+  assert.equal(overview.services.length, 1)
+  const service = overview.services[0]!
+  assert.equal(service.id, 'flux-system/dashboard')
+  assert.equal(service.kind, 'Component')
+  assert.equal(service.name, 'dashboard')
+  assert.equal(service.description, 'Dashboard')
+  assert.equal(service.type, 'service')
+  assert.equal(service.owner, 'simonbrundin')
+  assert.equal(service.lifecycle, 'production')
+  assert.equal(service.system, 'apps')
+  assert.equal(service.icon, 'i-lucide-box')
+  assert.equal(service.tier, null)
+  assert.deepEqual(service.tags, ['dashboard', 'homelab'])
+  assert.equal(service.namespace, 'dashboard')
+  assert.equal(service.kustomization, 'dashboard')
+  assert.equal(service.repo, 'simonbrundin/dashboard')
+  assert.equal(service.repoUrl, 'https://github.com/simonbrundin/dashboard')
+  assert.equal(service.url, 'https://dashboard.simonbrundin.com')
+  assert.equal(service.branch, 'main')
+  assert.equal(service.commit, 'abc1234')
+  assert.equal(service.status, 'Ready')
+  assert.equal(service.healthy, true)
+  assert.equal(service.lastReconciled, '2026-12-15T11:50:00Z')
+  assert.deepEqual(service.workloads, { deployments: 1, readyReplicas: 1, desiredReplicas: 1 })
+  assert.equal(service.previewEnvironments, 0)
+  assert.equal(service.language, 'TypeScript')
+  assert.equal(service.private, true)
+  assert.equal(service.archived, false)
+  assert.equal(service.pushedAt, '2026-12-15T10:00:00Z')
+  assert.deepEqual(service.dependencies, [])
+  assert.deepEqual(service.links.map(link => link.kind), ['repo', 'url'])
+  assert.equal(service.links[0]?.url, 'https://github.com/simonbrundin/dashboard')
+  assert.equal(service.links[1]?.url, 'https://dashboard.simonbrundin.com')
+
+  assert.deepEqual(overview.repositories, [])
+  assert.deepEqual(overview.summary, {
+    services: 1,
+    healthyServices: 1,
+    degradedServices: 0,
+    productionServices: 1,
+    dependencies: 0,
+    repositories: 0,
+    owners: 1,
+    systems: 1,
+  })
+})
+
+test('annotationer under idp.simonbrundin.com överstyr metadata', () => {
+  const overview = buildCatalog(sources({
+    kustomizations: [
+      kustomization('plan', {
+        labels: { 'idp.simonbrundin.com/owner': 'label-owner' },
+        annotations: {
+          'idp.simonbrundin.com/owner': 'team-plan',
+          'idp.simonbrundin.com/system': 'planering',
+          'idp.simonbrundin.com/lifecycle': 'experimental',
+          'idp.simonbrundin.com/type': 'website',
+          'idp.simonbrundin.com/icon': 'rocket',
+          'idp.simonbrundin.com/tier': '2',
+          'idp.simonbrundin.com/tags': 'internt, viktigt, planning',
+          'idp.simonbrundin.com/depends-on': 'zitadel, gateway',
+          'idp.simonbrundin.com/docs': 'https://docs.example.com/plan',
+          'idp.simonbrundin.com/runbook': 'https://runbook.example.com/plan',
+          'idp.simonbrundin.com/description': 'Planeringsverktyget',
+        },
+        spec: {
+          sourceRef: { kind: 'GitRepository', name: 'plan' },
+          targetNamespace: 'plan',
+          dependsOn: [{ name: 'bootstrap' }],
+        },
+        status: {
+          conditions: [{ type: 'Ready', status: 'True' }],
+        },
+      }),
+    ],
+    gitRepositories: [
+      {
+        metadata: { name: 'plan', namespace: 'flux-system' },
+        spec: { url: 'ssh://git@github.com/simonbrundin/plan', ref: { branch: 'main' } },
+      },
+    ],
+    databases: [
+      { metadata: { name: 'plan-db', namespace: 'plan' }, spec: { instances: 1 } },
+    ],
+    repositories: [
+      githubRepo({
+        name: 'plan',
+        fullName: 'simonbrundin/plan',
+        description: 'Rust-planerare',
+        topics: ['plan', 'planning'],
+      }),
+    ],
+  }))
+
+  const service = overview.services[0]!
+  assert.equal(service.owner, 'team-plan')
+  assert.equal(service.system, 'planering')
+  assert.equal(service.lifecycle, 'experimental')
+  assert.equal(service.type, 'website')
+  assert.equal(service.icon, 'i-lucide-rocket')
+  assert.equal(service.tier, 2)
+  assert.equal(service.description, 'Planeringsverktyget')
+  assert.deepEqual(service.tags, ['plan', 'planning', 'internt', 'viktigt'])
+  assert.deepEqual(service.dependencies, [
+    { kind: 'component', name: 'bootstrap' },
+    { kind: 'component', name: 'zitadel' },
+    { kind: 'component', name: 'gateway' },
+    { kind: 'database', name: 'plan-db', detail: 'PostgreSQL · 1 instans' },
+  ])
+  assert.equal(service.links.find(link => link.kind === 'docs')?.url, 'https://docs.example.com/plan')
+  assert.equal(service.links.find(link => link.kind === 'runbook')?.url, 'https://runbook.example.com/plan')
+})
+
+test('plattformskustomizationer blir platform och tar inte med kluster-workloads', () => {
+  const overview = buildCatalog(sources({
+    kustomizations: [
+      kustomization('bootstrap', {
+        spec: {
+          sourceRef: { kind: 'GitRepository', name: 'flux-system' },
+          path: 'infrastructure-flux/operators',
+        },
+      }),
+      kustomization('flux-system', {
+        spec: {
+          sourceRef: { kind: 'GitRepository', name: 'flux-system' },
+          path: 'infrastructure-flux',
+        },
+      }),
+      kustomization('plan', {
+        spec: {
+          sourceRef: { kind: 'GitRepository', name: 'plan' },
+          targetNamespace: 'plan',
+          path: 'environments/prod',
+        },
+      }),
+      kustomization('plan-preview', {
+        spec: {
+          sourceRef: { kind: 'GitRepository', name: 'plan-previews' },
+          path: 'environments/pr',
+        },
+      }),
+    ],
+    gitRepositories: [
+      {
+        metadata: { name: 'flux-system', namespace: 'flux-system' },
+        spec: { url: 'https://github.com/simonbrundin/infrastructure' },
+      },
+      {
+        metadata: { name: 'plan', namespace: 'flux-system' },
+        spec: { url: 'ssh://git@github.com/simonbrundin/plan', ref: { branch: 'main' } },
+      },
+      {
+        metadata: { name: 'plan-previews', namespace: 'flux-system' },
+        spec: { url: 'https://github.com/simonbrundin/plan', ref: { branch: 'previews' } },
+      },
+    ],
+    deployments: [
+      { metadata: { name: 'flux-controller', namespace: 'flux-system' }, spec: { replicas: 1 }, status: { readyReplicas: 1 } },
+    ],
+    namespaces: [
+      { metadata: { name: 'flux-system' } },
+      { metadata: { name: 'plan-pr-142' } },
+      { metadata: { name: 'plan-pr-143' } },
+    ],
+  }))
+
+  assert.deepEqual(overview.services.map(service => service.name), ['bootstrap', 'plan'])
+
+  const bootstrap = overview.services.find(service => service.name === 'bootstrap')!
+  assert.equal(bootstrap.type, 'platform')
+  assert.equal(bootstrap.icon, 'i-lucide-server')
+  assert.equal(bootstrap.system, 'platform')
+  assert.equal(bootstrap.owner, 'platform')
+  assert.equal(bootstrap.healthy, true)
+  assert.equal(bootstrap.workloads, null)
+
+  const plan = overview.services.find(service => service.name === 'plan')!
+  assert.equal(plan.icon, 'i-lucide-box')
+  assert.equal(plan.previewEnvironments, 2)
+})
+
+test('dåliga replikor eller icke-Ready Flux gör tjänsten degraderad', () => {
+  const overview = buildCatalog(sources({
+    kustomizations: [
+      kustomization('foodflow', {
+        spec: {
+          sourceRef: { kind: 'GitRepository', name: 'foodflow' },
+          targetNamespace: 'foodflow',
+        },
+        status: {
+          conditions: [{ type: 'Ready', status: 'True' }],
+          inventory: { entries: [{ id: 'foodflow_foodflow-app_apps_Deployment' }] },
+        },
+      }),
+      kustomization('hitster', {
+        spec: {
+          sourceRef: { kind: 'GitRepository', name: 'hitster' },
+          targetNamespace: 'hitster',
+        },
+        status: {
+          conditions: [{ type: 'Ready', status: 'False' }],
+          inventory: { entries: [{ id: 'hitster_hitster-app_apps_Deployment' }] },
+        },
+      }),
+    ],
+    deployments: [
+      { metadata: { name: 'foodflow-app', namespace: 'foodflow' }, spec: { replicas: 1 }, status: { readyReplicas: 0 } },
+      { metadata: { name: 'hitster-app', namespace: 'hitster' }, spec: { replicas: 1 }, status: { readyReplicas: 1 } },
+    ],
+  }))
+
+  assert.equal(overview.services.length, 2)
+  const foodflow = overview.services.find(service => service.name === 'foodflow')!
+  assert.equal(foodflow.status, 'Ready')
+  assert.equal(foodflow.healthy, false)
+  assert.deepEqual(foodflow.workloads, { deployments: 1, readyReplicas: 0, desiredReplicas: 1 })
+
+  const hitster = overview.services.find(service => service.name === 'hitster')!
+  assert.equal(hitster.status, 'NotReady')
+  assert.equal(hitster.healthy, false)
+
+  assert.equal(overview.summary.healthyServices, 0)
+  assert.equal(overview.summary.degradedServices, 2)
+})
+
+test('repon som inte deployas blir komponenter i katalogen', () => {
+  const overview = buildCatalog(sources({
+    kustomizations: [
+      kustomization('dashboard', {
+        spec: {
+          sourceRef: { kind: 'GitRepository', name: 'dashboard' },
+          targetNamespace: 'dashboard',
+        },
+      }),
+    ],
+    gitRepositories: [
+      {
+        metadata: { name: 'dashboard', namespace: 'flux-system' },
+        spec: { url: 'ssh://git@github.com/simonbrundin/dashboard' },
+      },
+    ],
+    repositories: [
+      githubRepo({
+        name: 'dashboard',
+        fullName: 'simonbrundin/dashboard',
+        pushedAt: '2026-12-15T10:00:00Z',
+      }),
+      githubRepo({
+        name: 'dotfiles',
+        fullName: 'simonbrundin/dotfiles',
+        description: 'Mina dotfiles',
+        language: 'Shell',
+        pushedAt: '2026-12-14T00:00:00Z',
+        topics: ['dotfiles'],
+        homepage: 'https://example.com/dotfiles',
+      }),
+      githubRepo({
+        name: 'agents',
+        fullName: 'simonbrundin/agents',
+        archived: true,
+        pushedAt: '2025-01-01T00:00:00Z',
+      }),
+    ],
+  }))
+
+  assert.equal(overview.services.length, 1)
+  assert.deepEqual(overview.repositories.map(repository => repository.name), ['dotfiles', 'agents'])
+
+  const dotfiles = overview.repositories[0]!
+  assert.equal(dotfiles.kind, 'Component')
+  assert.equal(dotfiles.type, 'other')
+  assert.equal(dotfiles.owner, 'simonbrundin')
+  assert.equal(dotfiles.lifecycle, 'experimental')
+  assert.equal(dotfiles.system, 'repos')
+  assert.equal(dotfiles.icon, 'i-lucide-folder-git-2')
+  assert.equal(dotfiles.repo, 'simonbrundin/dotfiles')
+  assert.deepEqual(dotfiles.tags, ['dotfiles'])
+  assert.deepEqual(dotfiles.links.map(link => link.kind), ['repo', 'homepage'])
+
+  const agents = overview.repositories[1]!
+  assert.equal(agents.lifecycle, 'deprecated')
+
+  assert.equal(overview.summary.repositories, 2)
+  assert.equal(overview.summary.owners, 1)
+})
+
+test('ikonnamn normaliseras till Iconify-namn', () => {
+  assert.equal(normalizeIconName('rocket'), 'i-lucide-rocket')
+  assert.equal(normalizeIconName('layout-dashboard'), 'i-lucide-layout-dashboard')
+  assert.equal(normalizeIconName('i-lucide-rocket'), 'i-lucide-rocket')
+  assert.equal(normalizeIconName('lucide:rocket'), 'lucide:rocket')
+  assert.equal(normalizeIconName('simple-icons:github'), 'simple-icons:github')
+  assert.equal(
+    normalizeIconName('material-symbols:rocket'),
+    'material-symbols:rocket',
+  )
+  assert.equal(normalizeIconName('  '), null)
+  assert.equal(normalizeIconName(undefined), null)
+  assert.equal(normalizeIconName('inte en ikon!'), null)
+  assert.equal(normalizeIconName('lucide:'), null)
+  assert.equal(normalizeIconName('lucide:rocket:extra'), null)
+})
+
+test('ikon-overrides från dashboardens databas vinner över annotation och standard', () => {
+  const overview = buildCatalog(sources({
+    kustomizations: [
+      kustomization('dashboard', {
+        annotations: { 'idp.simonbrundin.com/icon': 'database' },
+        spec: {
+          sourceRef: { kind: 'GitRepository', name: 'dashboard' },
+          targetNamespace: 'dashboard',
+        },
+      }),
+    ],
+    gitRepositories: [
+      {
+        metadata: { name: 'dashboard', namespace: 'flux-system' },
+        spec: { url: 'ssh://git@github.com/simonbrundin/dashboard' },
+      },
+    ],
+    repositories: [
+      githubRepo({ name: 'dotfiles', fullName: 'simonbrundin/dotfiles' }),
+    ],
+    iconOverrides: {
+      'flux-system/dashboard': 'i-lucide-rocket',
+      'repository:simonbrundin/dotfiles': 'i-simple-icons-github',
+    },
+  }))
+
+  assert.equal(overview.services[0]?.icon, 'i-lucide-rocket')
+  assert.equal(overview.repositories[0]?.icon, 'i-simple-icons-github')
+})
+
+test('preview-kustomizationer känns igen på namn, path eller branch', () => {
+  assert.equal(isPreviewKustomization(kustomization('plan-preview')), true)
+  assert.equal(isPreviewKustomization(kustomization('plan-previews')), true)
+  assert.equal(
+    isPreviewKustomization(kustomization('plan', { spec: { path: 'environments/pr' } })),
+    true,
+  )
+  assert.equal(
+    isPreviewKustomization(kustomization('plan', { spec: { path: 'environments/prod' } }), {
+      metadata: { name: 'plan', namespace: 'flux-system' },
+      spec: { url: 'https://github.com/simonbrundin/plan', ref: { branch: 'previews' } },
+    }),
+    true,
+  )
+  assert.equal(
+    isPreviewKustomization(kustomization('plan', { spec: { path: 'environments/prod' } }), {
+      metadata: { name: 'plan', namespace: 'flux-system' },
+      spec: { url: 'https://github.com/simonbrundin/plan', ref: { branch: 'main' } },
+    }),
+    false,
+  )
+})
