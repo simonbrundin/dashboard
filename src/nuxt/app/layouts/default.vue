@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import type { NavigationMenuItem } from '@nuxt/ui'
-import type { DocsNavItem } from '#shared/types/docs'
+import type { CatalogOverview } from '#shared/types/catalog'
+import type { DocsNavItem, DocsProjectSummary } from '#shared/types/docs'
+import type { UptimeKumaResponse } from '#shared/types/uptimeKuma'
+import type { DeliveryOverview } from '~/types'
+import { buildSearchGroups, type SearchIndexInput } from '~/utils/searchIndex'
 
 const open = ref(false)
 
@@ -22,9 +26,58 @@ const baseLinks: NavigationMenuItem[] = [
     onSelect: close
   },
   {
+    label: 'Status',
+    icon: 'i-lucide-activity',
+    to: '/status',
+    onSelect: close
+  },
+  {
     label: 'Katalog',
     icon: 'i-lucide-library-big',
-    to: '/katalog',
+    children: [
+      {
+        label: 'Alla tjänster',
+        icon: 'i-lucide-library-big',
+        to: '/katalog',
+        onSelect: close
+      },
+      {
+        label: 'Beroendegraf',
+        icon: 'i-lucide-git-fork',
+        to: '/katalog/graf',
+        onSelect: close
+      },
+      {
+        label: 'Scorecard',
+        icon: 'i-lucide-gauge',
+        to: '/katalog/scorecard',
+        onSelect: close
+      },
+      {
+        label: 'Ägare',
+        icon: 'i-lucide-users',
+        to: '/katalog/agare',
+        onSelect: close
+      },
+      {
+        label: 'Runbooks',
+        icon: 'i-lucide-clipboard-list',
+        to: '/katalog/runbooks',
+        onSelect: close
+      },
+      {
+        label: 'API-katalog',
+        icon: 'i-lucide-plug',
+        to: '/katalog/api',
+        onSelect: close
+      },
+      {
+        label: 'Policy & compliance',
+        icon: 'i-lucide-shield-check',
+        to: '/katalog/policy',
+        onSelect: close
+      }
+    ],
     onSelect: close
   },
   {
@@ -135,6 +188,48 @@ function flatten(items: NavigationMenuItem[]): NavigationMenuItem[] {
     .filter(item => item.type !== 'label')
 }
 
+const searchOpen = ref(false)
+const searchLoading = ref(false)
+const searchLoaded = ref(false)
+const searchSources = ref<SearchIndexInput>({})
+
+function updateSearchSource(patch: Partial<SearchIndexInput>) {
+  searchSources.value = { ...searchSources.value, ...patch }
+}
+
+async function loadSearchSources() {
+  if (searchLoaded.value || searchLoading.value) return
+  searchLoading.value = true
+
+  try {
+    await Promise.all([
+      $fetch<CatalogOverview>('/api/catalog')
+        .then(data => updateSearchSource({ catalog: data }))
+        .catch(() => {}),
+      $fetch<DocsProjectSummary[]>('/api/docs')
+        .then(data => updateSearchSource({ docs: data }))
+        .catch(() => {}),
+      $fetch<DeliveryOverview>('/api/delivery')
+        .then(data => updateSearchSource({ delivery: data }))
+        .catch(() => {}),
+      $fetch<UptimeKumaResponse>('/api/uptime-kuma')
+        .then((data) => {
+          if (data.ok) updateSearchSource({ monitors: data.monitors })
+        })
+        .catch(() => {})
+    ])
+    searchLoaded.value = true
+  } finally {
+    searchLoading.value = false
+  }
+}
+
+watch(searchOpen, (value) => {
+  if (value) void loadSearchSources()
+})
+
+const searchGroups = computed(() => buildSearchGroups(searchSources.value))
+
 const groups = computed(() => [{
   id: 'links',
   label: 'Gå till',
@@ -147,7 +242,7 @@ const groups = computed(() => [{
       to: item.to
     }]
   })
-}])
+}, ...searchGroups.value])
 </script>
 
 <template>
@@ -195,7 +290,11 @@ const groups = computed(() => [{
 
     </UDashboardSidebar>
 
-    <UDashboardSearch :groups="groups" />
+    <UDashboardSearch
+      v-model:open="searchOpen"
+      :groups="groups"
+      :loading="searchLoading"
+    />
 
     <slot />
 

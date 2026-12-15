@@ -35,6 +35,14 @@ export interface CatalogWorkloads {
 	desiredReplicas: number;
 }
 
+export interface CatalogHistoryEntry {
+	branch: string;
+	commit: string;
+	reconciledAt: string | null;
+	status: string | null;
+	success: boolean;
+}
+
 export interface CatalogService {
 	id: string;
 	kind: "Component";
@@ -59,6 +67,7 @@ export interface CatalogService {
 	status: CatalogStatus;
 	healthy: boolean;
 	lastReconciled: string | null;
+	history: CatalogHistoryEntry[];
 	workloads: CatalogWorkloads | null;
 	previewEnvironments: number;
 	language: string | null;

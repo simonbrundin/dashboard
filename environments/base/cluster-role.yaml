@@ -58,3 +58,8 @@ rules:
   - apiGroups: ["postgresql.cnpg.io"]
     resources: ["clusters"]
     verbs: ["get", "list"]
+  # Policy & compliance-vyn: Kyvernos PolicyReports läses klusterbrett.
+  # Bara läsning - rapporten sammanställs i dashboarden.
+  - apiGroups: ["wgpolicyk8s.io"]
+    resources: ["policyreports"]
+    verbs: ["get", "list"]

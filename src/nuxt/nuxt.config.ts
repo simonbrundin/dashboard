@@ -33,6 +33,8 @@ export default defineNuxtConfig({
     githubUsername: "",
     githubToken: "",
     artificialAnalysisApiKey: "",
+    // API-katalogen (/katalog/api) läser Plan API:s publika OpenAPI + routes.
+    planApiUrl: "https://plan.simonbrundin.com/api/v1",
     pxeHost: "10.10.10.2",
     pxeHttpPort: 8080,
     pxeTftpPort: 69,

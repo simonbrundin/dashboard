@@ -10,6 +10,7 @@
 import type {
 	CatalogComponentType,
 	CatalogDependency,
+	CatalogHistoryEntry,
 	CatalogLifecycle,
 	CatalogLink,
 	CatalogOverview,
@@ -543,6 +544,18 @@ export function buildCatalog(sources: CatalogSources): CatalogOverview {
 				preview.app === name
 				|| (repoFullName ? isSameRepo(preview.app, repoFullName) : false),
 		).length;
+		const history: CatalogHistoryEntry[] = (
+			kustomization.status?.history ?? []
+		).map((entry) => {
+			const entryRevision = parseRevision(entry.metadata?.revision);
+			return {
+				branch: entryRevision.branch,
+				commit: entryRevision.sha,
+				reconciledAt: entry.lastReconciled ?? null,
+				status: entry.lastReconciledStatus ?? null,
+				success: entry.lastReconciledStatus === "ReconciliationSucceeded",
+			};
+		});
 
 		services.push({
 			id,
@@ -572,6 +585,7 @@ export function buildCatalog(sources: CatalogSources): CatalogOverview {
 			status,
 			healthy,
 			lastReconciled: kustomization.status?.history?.[0]?.lastReconciled ?? null,
+			history,
 			workloads: workloads?.stats ?? null,
 			previewEnvironments,
 			language: repository?.language ?? null,

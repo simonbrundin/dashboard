@@ -1,0 +1,543 @@
+<script setup lang="ts">
+import type {
+  CatalogComponentType,
+  CatalogLifecycle,
+  CatalogLinkKind,
+  CatalogOverview,
+  CatalogStatus,
+} from '#shared/types/catalog'
+import type { CatalogServiceDetail } from '#shared/types/catalogInsights'
+import {
+  buildServiceDetail,
+  catalogComponentPath,
+} from '#shared/utils/catalogInsights'
+
+const route = useRoute()
+
+const componentId = computed(() => {
+  const param = route.params.id
+  return Array.isArray(param) ? param.join('/') : String(param ?? '')
+})
+
+const { data, error, status, refresh } = await useFetch<CatalogOverview>('/api/catalog', {
+  lazy: true,
+})
+
+const detail = computed<CatalogServiceDetail | null>(() =>
+  data.value ? buildServiceDetail(data.value, componentId.value) : null,
+)
+const service = computed(() => detail.value?.service ?? null)
+const repository = computed(() =>
+  data.value?.repositories.find(
+    item => item.id === componentId.value || item.name === componentId.value,
+  ) ?? null,
+)
+
+const loading = computed(() => status.value === 'pending' && !data.value)
+const missing = computed(() => data.value !== undefined && !service.value && !repository.value)
+
+useHead({
+  title: computed(() =>
+    service.value
+      ? `${service.value.name} | Katalog | Dashboard`
+      : repository.value
+        ? `${repository.value.name} | Katalog | Dashboard`
+        : 'Katalog | Dashboard',
+  ),
+  meta: [
+    {
+      name: 'description',
+      content:
+        'Detaljvy för en tjänst eller komponent i tjänstekatalogen: metadata, beroenden, länkar och reconcile-historik.',
+    },
+  ],
+})
+
+const typeLabels: Record<CatalogComponentType, string> = {
+  service: 'Tjänst',
+  website: 'Webbplats',
+  library: 'Bibliotek',
+  tool: 'Verktyg',
+  platform: 'Plattform',
+  other: 'Övrigt',
+}
+
+const lifecycleLabels: Record<CatalogLifecycle, string> = {
+  production: 'Produktion',
+  experimental: 'Experiment',
+  deprecated: 'Utfasad',
+}
+
+const statusLabels: Record<CatalogStatus, string> = {
+  Ready: 'Ready',
+  Progressing: 'Progressing',
+  NotReady: 'Not ready',
+  Unknown: 'Okänd',
+}
+
+function lifecycleColor(value: CatalogLifecycle): 'success' | 'info' | 'neutral' {
+  if (value === 'production') return 'success'
+  if (value === 'experimental') return 'info'
+  return 'neutral'
+}
+
+function statusColor(value: CatalogStatus): 'success' | 'info' | 'error' | 'neutral' {
+  if (value === 'Ready') return 'success'
+  if (value === 'Progressing') return 'info'
+  if (value === 'NotReady') return 'error'
+  return 'neutral'
+}
+
+function linkIcon(kind: CatalogLinkKind): string {
+  switch (kind) {
+    case 'repo':
+      return 'i-simple-icons-github'
+    case 'url':
+      return 'i-lucide-external-link'
+    case 'docs':
+      return 'i-lucide-book-open'
+    case 'runbook':
+      return 'i-lucide-clipboard-list'
+    case 'homepage':
+      return 'i-lucide-globe'
+    default:
+      return 'i-lucide-external-link'
+  }
+}
+
+// Tidsstämplar räknas först efter mount - annars hydrerar server och klient
+// olika relativa tider.
+const mounted = ref(false)
+onMounted(() => {
+  mounted.value = true
+})
+
+function shortSha(sha?: string | null) {
+  if (!sha) return '-'
+  return sha.slice(0, 7)
+}
+
+function timeLabel(date?: string | null) {
+  if (!date) return '-'
+  const parsed = new Date(date)
+  if (Number.isNaN(parsed.getTime())) return '-'
+
+  if (!mounted.value) {
+    return `${parsed.toISOString().slice(0, 16).replace('T', ' ')} UTC`
+  }
+
+  const minutes = Math.floor((Date.now() - parsed.getTime()) / 60000)
+  if (minutes < 60) return `${Math.max(0, minutes)} min sedan`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} tim sedan`
+  const days = Math.floor(hours / 24)
+  return `${days} ${days === 1 ? 'dag' : 'dagar'} sedan`
+}
+</script>
+
+<template>
+  <UDashboardPanel id="katalog-detalj">
+    <template #header>
+      <UDashboardNavbar :title="service?.name ?? repository?.name ?? 'Katalog'">
+        <template #leading>
+          <UButton
+            variant="ghost"
+            size="sm"
+            icon="i-lucide-arrow-left"
+            to="/katalog"
+            aria-label="Tillbaka till katalogen"
+          />
+        </template>
+        <template #right>
+          <UButton
+            icon="i-lucide-refresh-cw"
+            color="neutral"
+            variant="ghost"
+            :loading="status === 'pending'"
+            @click="refresh()"
+          />
+        </template>
+      </UDashboardNavbar>
+    </template>
+
+    <template #body>
+      <div v-if="error" class="flex flex-col items-center justify-center py-12 gap-4">
+        <UIcon name="i-lucide-circle-x" class="size-12 text-error" />
+        <p class="text-muted">
+          Kunde inte läsa katalogen
+        </p>
+        <p class="text-sm text-muted">
+          {{ error.message }}
+        </p>
+      </div>
+
+      <div v-else-if="loading" class="flex items-center justify-center py-12">
+        <UIcon name="i-lucide-loader-circle" class="size-6 text-muted animate-spin" />
+      </div>
+
+      <div v-else-if="missing" class="flex flex-col items-center justify-center gap-4 py-12">
+        <UIcon name="i-lucide-search-x" class="size-12 text-muted" />
+        <p class="font-medium">
+          Hittade ingen komponent med id:t
+        </p>
+        <code class="text-xs text-muted">{{ componentId }}</code>
+        <UButton
+to="/katalog"
+variant="outline"
+color="neutral"
+icon="i-lucide-arrow-left">
+          Tillbaka till katalogen
+        </UButton>
+      </div>
+
+      <!-- Tjänst -->
+      <div v-else-if="detail && service" class="mx-auto w-full max-w-5xl p-4 sm:p-6 space-y-6">
+        <div class="flex flex-wrap items-start justify-between gap-4">
+          <div class="flex items-start gap-4 min-w-0">
+            <span class="flex items-center justify-center size-12 rounded-lg bg-elevated ring ring-inset ring-default shrink-0">
+              <UIcon :name="service.icon" class="size-6 text-primary" />
+            </span>
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <h1 class="text-2xl font-semibold text-highlighted">
+                  {{ service.name }}
+                </h1>
+                <UBadge :color="lifecycleColor(service.lifecycle)" size="xs" variant="subtle">
+                  {{ lifecycleLabels[service.lifecycle] }}
+                </UBadge>
+                <UBadge color="neutral" size="xs" variant="subtle">
+                  {{ typeLabels[service.type] }}
+                </UBadge>
+                <UBadge
+v-if="service.tier !== null"
+color="primary"
+size="xs"
+variant="subtle">
+                  Tier {{ service.tier }}
+                </UBadge>
+              </div>
+              <p class="text-muted mt-1">
+                {{ service.description || 'Ingen beskrivning' }}
+              </p>
+              <div class="flex flex-wrap items-center gap-2 mt-2 text-xs">
+                <UBadge color="neutral" variant="subtle" size="xs">
+                  <UIcon name="i-lucide-user" class="size-3" />
+                  {{ service.owner }}
+                </UBadge>
+                <UBadge color="neutral" variant="subtle" size="xs">
+                  <UIcon name="i-lucide-layers" class="size-3" />
+                  {{ service.system }}
+                </UBadge>
+                <UBadge color="neutral" variant="subtle" size="xs">
+                  <UIcon name="i-lucide-box" class="size-3" />
+                  {{ service.namespace }}
+                </UBadge>
+                <UBadge :color="statusColor(service.status)" variant="subtle" size="xs">
+                  Flux {{ statusLabels[service.status] }}
+                </UBadge>
+              </div>
+            </div>
+          </div>
+          <UBadge
+            :color="service.healthy ? 'success' : 'error'"
+            variant="subtle"
+            size="sm"
+          >
+            <UIcon
+              :name="service.healthy ? 'i-lucide-circle-check' : 'i-lucide-circle-x'"
+              class="size-3.5"
+            />
+            {{ service.healthy ? 'Frisk' : 'Degraderad' }}
+          </UBadge>
+        </div>
+
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div class="p-4 rounded-lg border border-default">
+            <p class="text-xs text-muted">
+              Deployment
+            </p>
+            <p class="font-mono text-sm mt-1 truncate">
+              {{ service.branch || '-' }}@{{ shortSha(service.commit) }}
+            </p>
+          </div>
+          <div class="p-4 rounded-lg border border-default">
+            <p class="text-xs text-muted">
+              Workloads
+            </p>
+            <p class="text-sm mt-1">
+              <template v-if="service.workloads">
+                {{ service.workloads.readyReplicas }}/{{ service.workloads.desiredReplicas }} redo
+                · {{ service.workloads.deployments }} deployment
+              </template>
+              <template v-else>
+                -
+              </template>
+            </p>
+          </div>
+          <div class="p-4 rounded-lg border border-default">
+            <p class="text-xs text-muted">
+              Senaste reconcile
+            </p>
+            <p class="text-sm mt-1">
+              {{ timeLabel(service.lastReconciled) }}
+            </p>
+          </div>
+          <div class="p-4 rounded-lg border border-default">
+            <p class="text-xs text-muted">
+              Preview-miljöer
+            </p>
+            <p class="text-sm mt-1">
+              {{ service.previewEnvironments }}
+            </p>
+          </div>
+        </div>
+
+        <section v-if="service.links.length">
+          <h2 class="text-lg font-medium mb-3">
+            Länkar
+          </h2>
+          <div class="flex flex-wrap items-center gap-2">
+            <UButton
+              v-for="link in service.links"
+              :key="link.url"
+              :to="link.url"
+              target="_blank"
+              size="sm"
+              variant="subtle"
+              color="neutral"
+              :icon="linkIcon(link.kind)"
+            >
+              {{ link.label }}
+            </UButton>
+          </div>
+        </section>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <section>
+            <h2 class="text-lg font-medium mb-3">
+              Beroenden
+            </h2>
+            <p v-if="!detail.dependencies.length" class="text-sm text-muted">
+              Inga beroenden angivna.
+            </p>
+            <div v-else class="space-y-2">
+              <div
+                v-for="dependency in detail.dependencies"
+                :key="`${dependency.kind}-${dependency.name}`"
+                class="flex items-center justify-between gap-3 p-3 rounded-lg border border-default"
+              >
+                <div class="flex items-center gap-2 min-w-0">
+                  <UIcon
+                    :name="dependency.kind === 'database' ? 'i-lucide-database' : 'i-lucide-blocks'"
+                    class="size-4 text-muted shrink-0"
+                  />
+                  <NuxtLink
+                    v-if="dependency.targetId"
+                    :to="catalogComponentPath(dependency.targetId)"
+                    class="text-sm font-medium text-highlighted hover:underline truncate"
+                  >
+                    {{ dependency.name }}
+                  </NuxtLink>
+                  <span v-else class="text-sm truncate">{{ dependency.name }}</span>
+                  <span v-if="dependency.detail" class="text-xs text-muted truncate">
+                    · {{ dependency.detail }}
+                  </span>
+                </div>
+                <UBadge
+                  :color="dependency.kind === 'database' ? 'info' : 'neutral'"
+                  variant="subtle"
+                  size="xs"
+                >
+                  {{ dependency.kind === 'database' ? 'Databas' : 'Komponent' }}
+                </UBadge>
+              </div>
+            </div>
+          </section>
+
+          <section>
+            <h2 class="text-lg font-medium mb-3">
+              Används av
+            </h2>
+            <p v-if="!detail.dependents.length" class="text-sm text-muted">
+              Ingen annan tjänst anger den här som beroende.
+            </p>
+            <div v-else class="space-y-2">
+              <NuxtLink
+                v-for="dependent in detail.dependents"
+                :key="dependent.id"
+                :to="catalogComponentPath(dependent.id)"
+                class="flex items-center justify-between gap-3 p-3 rounded-lg border border-default hover:bg-elevated/50 transition-colors"
+              >
+                <div class="flex items-center gap-2 min-w-0">
+                  <UIcon name="i-lucide-blocks" class="size-4 text-muted shrink-0" />
+                  <span class="text-sm font-medium text-highlighted truncate">
+                    {{ dependent.name }}
+                  </span>
+                  <span class="text-xs text-muted">· {{ dependent.owner }}</span>
+                </div>
+                <UBadge :color="dependent.healthy ? 'success' : 'error'" variant="subtle" size="xs">
+                  {{ dependent.healthy ? 'Frisk' : 'Degraderad' }}
+                </UBadge>
+              </NuxtLink>
+            </div>
+          </section>
+        </div>
+
+        <section>
+          <h2 class="text-lg font-medium mb-3">
+            Reconcile-historik
+          </h2>
+          <p v-if="!service.history.length" class="text-sm text-muted">
+            Flux har ingen historik för den här kustomizationen ännu.
+          </p>
+          <div v-else class="space-y-2">
+            <div
+              v-for="(entry, index) in service.history.slice(0, 10)"
+              :key="`${entry.commit}-${entry.reconciledAt}-${index}`"
+              class="flex flex-wrap items-center justify-between gap-3 p-3 rounded-lg border border-default"
+            >
+              <div class="flex items-center gap-2 min-w-0 text-sm">
+                <UIcon
+                  :name="entry.success ? 'i-lucide-circle-check' : 'i-lucide-circle-x'"
+                  :class="entry.success ? 'text-success' : 'text-error'"
+                  class="size-4 shrink-0"
+                />
+                <span class="font-mono text-xs">{{ shortSha(entry.commit) }}</span>
+                <span class="text-muted">{{ entry.branch || '-' }}</span>
+                <span v-if="entry.status" class="text-xs text-muted">
+                  · {{ entry.status }}
+                </span>
+              </div>
+              <span class="text-xs text-muted">
+                {{ timeLabel(entry.reconciledAt) }}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <section v-if="service.tags.length">
+          <h2 class="text-lg font-medium mb-3">
+            Taggar
+          </h2>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <UBadge
+              v-for="tag in service.tags"
+              :key="tag"
+              color="neutral"
+              variant="subtle"
+              size="xs"
+            >
+              {{ tag }}
+            </UBadge>
+          </div>
+        </section>
+      </div>
+
+      <!-- Komponent utanför driften (GitHub-repo) -->
+      <div v-else-if="repository" class="mx-auto w-full max-w-5xl p-4 sm:p-6 space-y-6">
+        <div class="flex flex-wrap items-start justify-between gap-4">
+          <div class="flex items-start gap-4 min-w-0">
+            <span class="flex items-center justify-center size-12 rounded-lg bg-elevated ring ring-inset ring-default shrink-0">
+              <UIcon :name="repository.icon" class="size-6 text-primary" />
+            </span>
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <h1 class="text-2xl font-semibold text-highlighted">
+                  {{ repository.name }}
+                </h1>
+                <UBadge :color="lifecycleColor(repository.lifecycle)" size="xs" variant="subtle">
+                  {{ lifecycleLabels[repository.lifecycle] }}
+                </UBadge>
+                <UBadge color="neutral" size="xs" variant="subtle">
+                  {{ typeLabels[repository.type] }}
+                </UBadge>
+                <UBadge
+v-if="repository.archived"
+color="neutral"
+size="xs"
+variant="subtle">
+                  Arkiverad
+                </UBadge>
+              </div>
+              <p class="text-muted mt-1">
+                {{ repository.description || 'Ingen beskrivning' }}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div class="p-4 rounded-lg border border-default">
+            <p class="text-xs text-muted">
+              Ägare
+            </p>
+            <p class="text-sm mt-1">
+              {{ repository.owner }}
+            </p>
+          </div>
+          <div class="p-4 rounded-lg border border-default">
+            <p class="text-xs text-muted">
+              Språk
+            </p>
+            <p class="text-sm mt-1">
+              {{ repository.language || '-' }}
+            </p>
+          </div>
+          <div class="p-4 rounded-lg border border-default">
+            <p class="text-xs text-muted">
+              Synlighet
+            </p>
+            <p class="text-sm mt-1">
+              {{ repository.private ? 'Private' : 'Publik' }}
+            </p>
+          </div>
+          <div class="p-4 rounded-lg border border-default">
+            <p class="text-xs text-muted">
+              Senaste push
+            </p>
+            <p class="text-sm mt-1">
+              {{ timeLabel(repository.pushedAt) }}
+            </p>
+          </div>
+        </div>
+
+        <section v-if="repository.links.length">
+          <h2 class="text-lg font-medium mb-3">
+            Länkar
+          </h2>
+          <div class="flex flex-wrap items-center gap-2">
+            <UButton
+              v-for="link in repository.links"
+              :key="link.url"
+              :to="link.url"
+              target="_blank"
+              size="sm"
+              variant="subtle"
+              color="neutral"
+              :icon="linkIcon(link.kind)"
+            >
+              {{ link.label }}
+            </UButton>
+          </div>
+        </section>
+
+        <section v-if="repository.tags.length">
+          <h2 class="text-lg font-medium mb-3">
+            Taggar
+          </h2>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <UBadge
+              v-for="tag in repository.tags"
+              :key="tag"
+              color="neutral"
+              variant="subtle"
+              size="xs"
+            >
+              {{ tag }}
+            </UBadge>
+          </div>
+        </section>
+      </div>
+    </template>
+  </UDashboardPanel>
+</template>

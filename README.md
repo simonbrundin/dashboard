@@ -124,6 +124,32 @@ klienten hämtar valfri ikon från Iconify.
 
 De lokala namnlistorna (som används för featured-ikoner, snabba lucide/simple-icons-träffar och som fallback när Iconify-sökningen inte svarar) genereras av `scripts/generate-catalog-icons.mjs`; kör om skriptet när `@iconify-json`-paketen uppgraderas.
 
+## IDP-vyer ovanpå katalogen
+
+Katalogen har fördjupade vyer under `/katalog/...` - de flesta läser samma
+live-data från `/api/catalog`:
+
+- `/katalog/<id>` - tjänstedetalj med metadata, beroenden, reverse-beroenden,
+  länkar, workloads och Flux reconcile-historik (`status.history`).
+- `/katalog/graf` - beroendegraf (Mermaid) över tjänster, databaser och
+  externa komponenter.
+- `/katalog/scorecard` - sju IDP-krav per tjänst: ägare, beskrivning, tier,
+  dokumentation, runbook, git-repo och frisk-status.
+- `/katalog/agare` - ägarskapsvy grupperad per owner, med täckning för docs
+  och runbooks.
+- `/katalog/runbooks` - alla runbook- och docs-länkar samt tjänster som
+  saknar dem.
+- `/katalog/api` - API-katalogen läser Plan API:s OpenAPI och route-tabell
+  via `/api/api-catalog` (cachas 5 minuter). Bas-URL:en styrs av
+  `NUXT_PLAN_API_URL` (standard `https://plan.simonbrundin.com/api/v1`).
+- `/katalog/policy` - Kyvernos PolicyReports via `/api/policies`. I prod
+  krävs läsrätt på `policyreports.wgpolicyk8s.io` i
+  `environments/base/cluster-role.yaml`.
+
+Sidan `/status` samlar Uptime Kuma-monitorer, Flux-avvikelser och degraderade
+tjänster. Den globala sökningen (Ctrl/Cmd-K) hämtar dessutom tjänster,
+komponenter, dokumentation, öppna PR:er, deployments och monitorer.
+
 ## DORA metrics (/dora)
 
 Sidan `/dora` visar de fyra DORA-måtten per applikation som deployas av
