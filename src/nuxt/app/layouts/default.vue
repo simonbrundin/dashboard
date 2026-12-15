@@ -13,7 +13,7 @@ const links: NavigationMenuItem[] = [
     type: 'label'
   },
   {
-    label: 'Home',
+    label: 'Start',
     icon: 'i-lucide-house',
     to: '/',
     onSelect: close

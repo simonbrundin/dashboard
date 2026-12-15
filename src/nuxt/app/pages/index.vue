@@ -142,7 +142,7 @@ function resetDrag() {
 <template>
   <UDashboardPanel id="home">
     <template #header>
-      <UDashboardNavbar title="Home">
+      <UDashboardNavbar title="Start">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
