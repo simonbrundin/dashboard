@@ -1,13 +1,16 @@
 import type {
+	DocsNavItem,
 	DocsPageResponse,
 	DocsPageMeta,
 	DocsProject,
 	DocsProjectSummary,
 } from "#shared/types/docs";
 import {
+	buildNavItems,
 	buildPageMeta,
 	parseFrontmatter,
 	renderMarkdown,
+	sortNavItems,
 	sortPages,
 } from "./docsMarkdown";
 import { githubJson } from "./github";
@@ -176,6 +179,13 @@ async function fetchTree(fullName: string, branch: string): Promise<GitHubTreeEn
 	return tree?.tree ?? [];
 }
 
+function getTree(fullName: string, branch: string): Promise<GitHubTreeEntry[]> {
+	return cached(
+		`docs:tree:${fullName.toLowerCase()}:${branch}`,
+		() => fetchTree(fullName, branch),
+	);
+}
+
 function docsMarkdownPaths(tree: GitHubTreeEntry[]): string[] {
 	return tree
 		.filter(
@@ -204,7 +214,7 @@ export function getDocsProjects(): Promise<DocsProjectSummary[]> {
 		const repositories = await listRepositories();
 
 		const projects = await mapLimit(repositories, 6, async (repo) => {
-			const tree = await fetchTree(repo.full_name, repo.default_branch);
+			const tree = await getTree(repo.full_name, repo.default_branch);
 			const pages = docsMarkdownPaths(tree);
 			if (pages.length === 0) return null;
 
@@ -231,7 +241,7 @@ function getRepoDocs(repoInput: string): Promise<RepoDocsData | null> {
 		const repo = await findRepository(repoInput);
 		if (!repo) return null;
 
-		const tree = await fetchTree(repo.full_name, repo.default_branch);
+		const tree = await getTree(repo.full_name, repo.default_branch);
 		const paths = docsMarkdownPaths(tree);
 		if (paths.length === 0) return null;
 
@@ -268,6 +278,25 @@ function getRepoDocs(repoInput: string): Promise<RepoDocsData | null> {
 			markdown,
 		};
 	});
+}
+
+/** Sidor som via frontmatter valt att visas i dashboardens sidomeny. */
+export function getDocsNav(): Promise<DocsNavItem[]> {
+	return cached(
+		"docs:nav",
+		async () => {
+			const projects = await getDocsProjects();
+			const itemsByProject = await mapLimit(projects, 6, async (project) => {
+				const docs = await getRepoDocs(project.repo);
+				if (!docs) return [];
+
+				return buildNavItems(docs.project.repo, docs.project.pages);
+			});
+
+			return sortNavItems(itemsByProject.flat());
+		},
+		10 * 60 * 1000,
+	);
 }
 
 /**

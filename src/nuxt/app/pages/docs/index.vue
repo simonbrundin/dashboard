@@ -45,7 +45,8 @@ const list = computed(() => projects.value ?? [])
             Varje projekt har sin dokumentation som markdown-filer i
             <code class="text-xs">docs/</code> i repot. Sidorna läses live från
             GitHub - en ny fil syns här så fort den är pushad, utan att
-            dashboarden behöver byggas om.
+            dashboarden behöver byggas om. Sidor med <code class="text-xs">nav: true</code>
+            i frontmatter visas även i sidomenyn.
           </p>
         </div>
 

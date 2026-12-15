@@ -19,6 +19,18 @@ export interface DocsPageMeta {
 	group?: string;
 	icon?: string;
 	updated?: string;
+	/** Visa sidan i dashboardens sidomeny (frontmatter `nav: true`). */
+	nav?: boolean;
+	/** Sorteringsordning i sidomenyn (frontmatter `navOrder`). */
+	navOrder?: number;
+}
+
+export interface DocsNavItem {
+	repo: string;
+	slug: string;
+	title: string;
+	order: number;
+	icon?: string;
 }
 
 export interface DocsPage extends DocsPageMeta {

@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  buildNavItems,
   buildPageMeta,
   parseFrontmatter,
   renderMarkdown,
   rewriteHref,
   rewriteImageSrc,
   slugFromPath,
+  sortNavItems,
   sortPages,
 } from '../server/utils/docsMarkdown.ts'
 
@@ -72,6 +74,50 @@ test('buildPageMeta tar titel från frontmatter, annars H1, annars filnamn', () 
 
   const fallback = buildPageMeta('docs/backup-och-aterstallning.md', 'Ingen rubrik här')
   assert.equal(fallback.title, 'Backup och aterstallning')
+})
+
+test('buildPageMeta läser nav och navOrder ur frontmatter', () => {
+  const navPage = buildPageMeta('docs/lagring.md', [
+    '---',
+    'title: Lagring',
+    'nav: true',
+    'navOrder: 5',
+    'icon: i-lucide-hard-drive',
+    '---',
+    '# Lagring',
+  ].join('\n'))
+  assert.equal(navPage.nav, true)
+  assert.equal(navPage.navOrder, 5)
+  assert.equal(navPage.icon, 'i-lucide-hard-drive')
+
+  const plain = buildPageMeta('docs/other.md', '# Annan')
+  assert.equal(plain.nav, undefined)
+  assert.equal(plain.navOrder, undefined)
+})
+
+test('buildNavItems tar bara med nav: true och sorterar på navOrder', () => {
+  const pages = [
+    buildPageMeta('docs/b.md', '---\ntitle: Beta\nnav: true\nnavOrder: 5\nicon: i-lucide-database\n---\n# Beta'),
+    buildPageMeta('docs/a.md', '---\ntitle: Alfa\nnav: true\n---\n# Alfa'),
+    buildPageMeta('docs/c.md', '# Charlie'),
+  ]
+
+  const items = buildNavItems('dashboard', pages)
+  assert.deepEqual(items.map((item) => item.title), ['Beta', 'Alfa'])
+  assert.equal(items[0].slug, 'b')
+  assert.equal(items[0].repo, 'dashboard')
+  assert.equal(items[0].order, 5)
+  assert.equal(items[0].icon, 'i-lucide-database')
+  assert.equal(items[1].order, 99)
+
+  assert.deepEqual(
+    sortNavItems([
+      { repo: 'plan', slug: 'x', title: 'Beta', order: 5 },
+      { repo: 'dashboard', slug: 'y', title: 'Alfa', order: 5 },
+      { repo: 'dashboard', slug: 'z', title: 'Gamma', order: 1 },
+    ]).map((item) => item.title),
+    ['Gamma', 'Alfa', 'Beta'],
+  )
 })
 
 test('sortPages lägger index först och sorterar sedan på order och titel', () => {

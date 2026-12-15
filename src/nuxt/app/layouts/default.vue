@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { NavigationMenuItem } from '@nuxt/ui'
+import type { DocsNavItem } from '#shared/types/docs'
 
 const open = ref(false)
 
@@ -7,7 +8,9 @@ function close() {
   open.value = false
 }
 
-const links: NavigationMenuItem[] = [
+const { data: docsNav } = useFetch<DocsNavItem[]>('/api/docs/nav', { lazy: true })
+
+const baseLinks: NavigationMenuItem[] = [
   {
     label: 'Översikt',
     type: 'label'
@@ -101,12 +104,6 @@ const links: NavigationMenuItem[] = [
     onSelect: close
   },
   {
-    label: 'Lagring',
-    icon: 'i-lucide-database',
-    to: '/docs/dashboard/lagring',
-    onSelect: close
-  },
-  {
     label: 'System',
     type: 'label'
   },
@@ -118,6 +115,19 @@ const links: NavigationMenuItem[] = [
   }
 ]
 
+const links = computed<NavigationMenuItem[]>(() => {
+  const items = [...baseLinks]
+  const docsIndex = items.findIndex(item => item.to === '/docs')
+  const docsItems = (docsNav.value ?? []).map((item): NavigationMenuItem => ({
+    label: item.title,
+    icon: item.icon || 'i-lucide-file-text',
+    to: `/docs/${item.repo}${item.slug ? `/${item.slug}` : ''}`,
+    onSelect: close
+  }))
+  items.splice(docsIndex === -1 ? items.length : docsIndex + 1, 0, ...docsItems)
+  return items
+})
+
 function flatten(items: NavigationMenuItem[]): NavigationMenuItem[] {
   return items.flatMap(item => item.children?.length
     ? [item, ...flatten(item.children)]
@@ -128,7 +138,7 @@ function flatten(items: NavigationMenuItem[]): NavigationMenuItem[] {
 const groups = computed(() => [{
   id: 'links',
   label: 'Gå till',
-  items: flatten(links).flatMap((item) => {
+  items: flatten(links.value).flatMap((item) => {
     if (!item.label || !item.to) return []
     return [{
       id: String(item.to),

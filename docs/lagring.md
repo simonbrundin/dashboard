@@ -2,6 +2,8 @@
 title: Lagring
 description: Hur lagringen i cluster1 är uppbyggd - Talos-volymer, Longhorn-diskar, lagringspooler - och hur en ny hårddisk läggs till.
 order: 1
+nav: true
+navOrder: 10
 icon: i-lucide-hard-drive
 updated: 2026-12-15
 ---

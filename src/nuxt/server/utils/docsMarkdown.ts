@@ -1,5 +1,5 @@
 import { marked } from "marked";
-import type { DocsHeading, DocsPageMeta } from "#shared/types/docs";
+import type { DocsHeading, DocsNavItem, DocsPageMeta } from "#shared/types/docs";
 
 /**
  * Ren markdown-logik för dokumentationsvyn. Inga Nuxt- eller
@@ -91,6 +91,9 @@ export function buildPageMeta(path: string, raw: string): DocsPageMeta {
 	if (data.group) meta.group = data.group;
 	if (data.icon) meta.icon = data.icon;
 	if (data.updated) meta.updated = data.updated;
+	if (data.nav?.toLowerCase() === "true") meta.nav = true;
+	const navOrder = Number(data.navOrder);
+	if (Number.isFinite(navOrder) && data.navOrder) meta.navOrder = navOrder;
 
 	return meta;
 }
@@ -103,6 +106,31 @@ export function sortPages(pages: DocsPageMeta[]): DocsPageMeta[] {
 		if (a.order !== b.order) return a.order - b.order;
 		return a.title.localeCompare(b.title, "sv");
 	});
+}
+
+/** Sidor som har frontmatter `nav: true`, redo att läggas i sidomenyn. */
+export function buildNavItems(repo: string, pages: DocsPageMeta[]): DocsNavItem[] {
+	return pages
+		.filter((page) => page.nav)
+		.map((page) => {
+			const item: DocsNavItem = {
+				repo,
+				slug: page.slug,
+				title: page.title,
+				order: page.navOrder ?? 99,
+			};
+			if (page.icon) item.icon = page.icon;
+			return item;
+		});
+}
+
+/** navOrder först, sedan titel och repo. */
+export function sortNavItems(items: DocsNavItem[]): DocsNavItem[] {
+	return [...items].sort((a, b) =>
+		a.order - b.order
+		|| a.title.localeCompare(b.title, "sv")
+		|| a.repo.localeCompare(b.repo)
+	);
 }
 
 export interface RenderContext {
