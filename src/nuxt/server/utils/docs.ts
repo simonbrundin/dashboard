@@ -18,6 +18,13 @@ import {
 	sortPages,
 } from "./docsMarkdown";
 import { githubJson } from "./github";
+import { kubectlJson } from "./kubectl";
+import {
+	repositoryDescriptions,
+	type RepoDescriptionGitRepository,
+	type RepoDescriptionKustomization,
+	type RepoDescriptionNamespace,
+} from "./docsDescriptions";
 
 /**
  * Läser dokumentation från varje repos docs/-mapp via GitHub Contents- och
@@ -253,6 +260,7 @@ async function findRepository(repoInput: string): Promise<GitHubRepo | null> {
 export function getDocsProjects(): Promise<DocsProjectSummary[]> {
 	return cached("docs:projects", async () => {
 		const repositories = await listRepositories();
+		const descriptions = await getRepositoryDescriptions();
 
 		const projects = await mapLimit(repositories, 6, async (repo) => {
 			const tree = await getTree(repo.full_name, repo.default_branch);
@@ -262,7 +270,7 @@ export function getDocsProjects(): Promise<DocsProjectSummary[]> {
 			const summary: DocsProjectSummary = {
 				repo: repo.name,
 				fullName: repo.full_name,
-				description: repo.description ?? null,
+				description: descriptions.get(repo.full_name.toLowerCase()) ?? repo.description ?? null,
 				private: repo.private,
 				archived: repo.archived ?? false,
 				updatedAt: repo.pushed_at ?? null,
@@ -281,6 +289,7 @@ function getRepoDocs(repoInput: string): Promise<RepoDocsData | null> {
 	return cached(`docs:repo:${repoInput.toLowerCase()}`, async () => {
 		const repo = await findRepository(repoInput);
 		if (!repo) return null;
+		const descriptions = await getRepositoryDescriptions();
 
 		const tree = await getTree(repo.full_name, repo.default_branch);
 		const paths = docsMarkdownPaths(tree);
@@ -312,7 +321,7 @@ function getRepoDocs(repoInput: string): Promise<RepoDocsData | null> {
 		const project: DocsProject = {
 			repo: repo.name,
 			fullName: repo.full_name,
-			description: repo.description ?? null,
+			description: descriptions.get(repo.full_name.toLowerCase()) ?? repo.description ?? null,
 			private: repo.private,
 			defaultBranch: repo.default_branch,
 			pages: sortPages(pages),
@@ -458,4 +467,43 @@ export async function getDocsFile(
 		data: new Uint8Array(buffer),
 		contentType: contentTypeFor(path),
 	};
+}
+
+function getRepositoryDescriptions(): Promise<Map<string, string>> {
+	return cached("docs:descriptions", async () => {
+		const repositories = await listRepositories();
+		const [kustomizations, gitRepositories, namespaces] = await Promise.all([
+			kubectlJson<{ items?: RepoDescriptionKustomization[] }>([
+				"get",
+				"kustomizations.kustomize.toolkit.fluxcd.io",
+				"-A",
+				"-o",
+				"json",
+			]),
+			kubectlJson<{ items?: RepoDescriptionGitRepository[] }>([
+				"get",
+				"gitrepositories.source.toolkit.fluxcd.io",
+				"-A",
+				"-o",
+				"json",
+			]),
+			kubectlJson<{ items?: RepoDescriptionNamespace[] }>([
+				"get",
+				"namespaces",
+				"-o",
+				"json",
+			]),
+		]);
+
+		return repositoryDescriptions(
+			kustomizations?.items ?? [],
+			gitRepositories?.items ?? [],
+			namespaces?.items ?? [],
+			repositories.map((repository) => ({
+				name: repository.name,
+				fullName: repository.full_name,
+				description: repository.description,
+			})),
+		);
+	});
 }
