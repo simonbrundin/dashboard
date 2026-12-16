@@ -1,5 +1,6 @@
 import { normalizeIconName } from "../../utils/catalog";
 import { saveCatalogIcon } from "../../utils/catalogIcons";
+import { withPortalAction } from "../../utils/portalAuth";
 
 interface SaveCatalogIconBody {
 	id?: unknown;
@@ -31,7 +32,19 @@ export default defineEventHandler(async (event) => {
 		}
 	}
 
-	await saveCatalogIcon(id, icon);
-
-	return { id, icon };
+	return withPortalAction(
+		event,
+		{
+			action: "catalog.icon",
+			targetType: "component",
+			targetId: id,
+			summary: icon
+				? `Sätter ikonen ${icon} på ${id}`
+				: `Återställer standardikonen för ${id}`,
+		},
+		async () => {
+			await saveCatalogIcon(id, icon);
+			return { id, icon };
+		},
+	);
 });

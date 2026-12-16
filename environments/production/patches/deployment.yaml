@@ -14,6 +14,10 @@ spec:
               value: "production"
             - name: NUXT_PUBLIC_APP_URL
               value: "https://dashboard.simonbrundin.com"
+            # Admin-identiteter för portalen (kommaseparerade): e-post,
+            # användarnamn och Zitadel-sub. Övriga inloggade är viewer.
+            - name: NUXT_PORTAL_ADMINS
+              value: "simonbrundin@gmail.com,simonbrundin,346062090475757945"
             - name: NUXT_MINIMAX_API_KEY
               valueFrom:
                 secretKeyRef:

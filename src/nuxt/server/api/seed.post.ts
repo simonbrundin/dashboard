@@ -1,5 +1,6 @@
 import { Pool } from 'pg'
 import { modelsData } from '~/data/models'
+import { withPortalAction } from '../utils/portalAuth'
 
 function getAdminConnectionString(): string {
   const url = process.env.DATABASE_URL
@@ -27,7 +28,15 @@ async function adminQuery<T>(text: string, params?: unknown[]): Promise<T[]> {
   }
 }
 
-export default defineEventHandler(async () => {
+export default defineEventHandler(async (event) => {
+  return withPortalAction(
+    event,
+    {
+      action: 'models.seed',
+      targetType: 'models',
+      summary: 'Laddar modellkatalogen (seed)'
+    },
+    async () => {
   // Grant permissions to user
   await adminQuery('GRANT ALL ON SCHEMA public TO "user"')
   await adminQuery('GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO "user"')
@@ -128,4 +137,6 @@ export default defineEventHandler(async () => {
   }
 
   return { success: true, inserted }
+    },
+  )
 })

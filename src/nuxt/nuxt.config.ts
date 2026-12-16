@@ -39,6 +39,16 @@ export default defineNuxtConfig({
     pxeHttpPort: 8080,
     pxeProbeMac: "0a:3f:39:25:2b:c8",
     pxeProbeNode: "worker-1",
+    // Portalen: behörighet och audit-logg för skrivande åtgärder.
+    // NUXT_PORTAL_ADMINS = kommaseparerade e-post/adresser/användarnamn/sub
+    // som får admin-rollen. Övriga inloggade är viewer (bara läsning).
+    portalAdmins: "",
+    portalOidcIssuer: "https://auth.simonbrundin.com",
+    portalOidcAudience: "392027778305753717",
+    portalOidcJwksUrl: "https://auth.simonbrundin.com/oauth/v2/keys",
+    portalIdTokenCookie: "portal_id_token",
+    // Sätts bara i dev (Kind-dev) - ger skrivande åtgärder utan inloggning.
+    portalDevActor: "",
   },
 
   routeRules: {

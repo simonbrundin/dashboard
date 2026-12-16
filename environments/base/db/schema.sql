@@ -132,3 +132,24 @@ CREATE TABLE IF NOT EXISTS catalog_icons (
     icon VARCHAR(100) NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Aktivitetslogg för portalens skrivande åtgärder (Talos reboot/uppgradering,
+-- Flux reconcile, rollback-PR, Golden Path, modellimporter m.m.). Varje
+-- försök loggas - även nekade (status = 'denied'). Appen skapar tabellen
+-- själv om den saknas (server/utils/portalAudit.ts), men den ska finnas här
+-- så att Atlas äger schemat i prod.
+CREATE TABLE IF NOT EXISTS portal_audit_log (
+    id BIGSERIAL PRIMARY KEY,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    actor TEXT NOT NULL,
+    actor_role VARCHAR(20) NOT NULL,
+    action VARCHAR(80) NOT NULL,
+    target_type VARCHAR(40),
+    target_id TEXT,
+    status VARCHAR(20) NOT NULL,
+    summary TEXT,
+    source_ip TEXT,
+    detail JSONB
+);
+
+CREATE INDEX IF NOT EXISTS idx_portal_audit_log_created ON portal_audit_log(created_at DESC, id DESC);

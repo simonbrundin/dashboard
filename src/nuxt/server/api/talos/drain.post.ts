@@ -1,4 +1,5 @@
 import { kubectlText } from "../../utils/kubectl";
+import { withPortalAction } from "../../utils/portalAuth";
 import { TALOS_NODES } from "../../utils/talos";
 
 /**
@@ -34,25 +35,12 @@ export default eventHandler(async (event) => {
 		});
 	}
 
-	const args =
+	const portalAction =
 		action === "drain"
-			? [
-					"drain",
-					nodeId,
-					"--ignore-daemonsets",
-					"--delete-emptydirs-data",
-					"--timeout=120s",
-				]
-			: [action, nodeId];
-
-	const result = await kubectlText(args);
-
-	if (!result.success) {
-		throw createError({
-			statusCode: 500,
-			message: `Failed to ${action} node ${nodeId}: ${result.stderr.trim()}`,
-		});
-	}
+			? "talos.drain"
+			: action === "cordon"
+				? "talos.cordon"
+				: "talos.uncordon";
 
 	const messages = {
 		drain: `Nod ${nodeId} är dränerad - evakuerade pods och otillgänglig för schemaläggning.`,
@@ -60,10 +48,41 @@ export default eventHandler(async (event) => {
 		uncordon: `Nod ${nodeId} är schemalagd igen.`,
 	};
 
-	return {
-		success: true,
-		message: messages[action],
-		action,
-		nodeId,
-	};
+	return withPortalAction(
+		event,
+		{
+			action: portalAction,
+			targetType: "node",
+			targetId: nodeId,
+			summary: `${action} av noden ${nodeId}`,
+		},
+		async () => {
+			const args =
+				action === "drain"
+					? [
+							"drain",
+							nodeId,
+							"--ignore-daemonsets",
+							"--delete-emptydirs-data",
+							"--timeout=120s",
+						]
+					: [action, nodeId];
+
+			const result = await kubectlText(args);
+
+			if (!result.success) {
+				throw createError({
+					statusCode: 500,
+					message: `Failed to ${action} node ${nodeId}: ${result.stderr.trim()}`,
+				});
+			}
+
+			return {
+				success: true,
+				message: messages[action],
+				action,
+				nodeId,
+			};
+		},
+	);
 });

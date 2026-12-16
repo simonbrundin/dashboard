@@ -1,3 +1,4 @@
+import { withPortalAction } from "../../utils/portalAuth";
 import { TALOS_NODES } from "../../utils/talos";
 import { readTalosIdentity } from "../../utils/talosIdentity";
 import {
@@ -106,83 +107,104 @@ export default eventHandler(async (event) => {
 		});
 	}
 
-	requireAdmin();
+	const targets = [node, ...(nodes ?? [])]
+		.filter((value): value is string => typeof value === "string" && value !== "")
+		.join(", ");
 
-	switch (action) {
-		case "upgrade-talos": {
-			const target = parseVersion(version);
-			const run = await startTalosUpgrade({
-				version: target,
-				nodeIds: parseNodeIds(nodes, node),
-			});
+	return withPortalAction(
+		event,
+		{
+			action: "talos.upgrade",
+			targetType: "cluster",
+			targetId: targets || null,
+			summary: [
+				`Talos-åtgärd: ${action}`,
+				version ? `version ${version}` : null,
+				targets ? `noder ${targets}` : null,
+			]
+				.filter(Boolean)
+				.join(" · "),
+		},
+		async () => {
+			requireAdmin();
 
-			return {
-				success: true,
-				message: `Talos-uppgradering till v${target} startad - noderna uppgraderas en i taget`,
-				run,
-			};
-		}
+			switch (action) {
+				case "upgrade-talos": {
+					const target = parseVersion(version);
+					const run = await startTalosUpgrade({
+						version: target,
+						nodeIds: parseNodeIds(nodes, node),
+					});
 
-		case "resume-talos": {
-			const run = await resumeTalosRun();
+					return {
+						success: true,
+						message: `Talos-uppgradering till v${target} startad - noderna uppgraderas en i taget`,
+						run,
+					};
+				}
 
-			return {
-				success: true,
-				message: `Körningen mot v${run.targetVersion} återupptogs`,
-				run,
-			};
-		}
+				case "resume-talos": {
+					const run = await resumeTalosRun();
 
-		case "cancel-talos": {
-			const run = await cancelRun();
+					return {
+						success: true,
+						message: `Körningen mot v${run.targetVersion} återupptogs`,
+						run,
+					};
+				}
 
-			if (!run) {
-				throw createError({
-					statusCode: 404,
-					message: "Det finns ingen körning att avbryta",
-				});
+				case "cancel-talos": {
+					const run = await cancelRun();
+
+					if (!run) {
+						throw createError({
+							statusCode: 404,
+							message: "Det finns ingen körning att avbryta",
+						});
+					}
+
+					return {
+						success: true,
+						message: run.status === "running"
+							? "Avbrott begärt - pågående nod slutförs först"
+							: "Körningen är redan avslutad",
+						run,
+					};
+				}
+
+				case "rollback-talos":
+				case "revert-talos": {
+					// `revert-talos` fanns före körningen med nodval; samma sak nu,
+					// men en nod i taget och bara med frisk etcd.
+					if (!node) {
+						throw createError({
+							statusCode: 400,
+							message: "Ange vilken nod som ska rullas tillbaka",
+						});
+					}
+
+					const message = await rollbackNode(node);
+
+					return { success: true, message, run: await getRunState() };
+				}
+
+				case "upgrade-kubernetes": {
+					const target = parseVersion(version);
+					const run = await startKubernetesUpgrade({ version: target });
+
+					return {
+						success: true,
+						message: `Kubernetes-uppgradering till v${target} startad - följ loggen på sidan`,
+						run,
+					};
+				}
+
+				default:
+					throw createError({
+						statusCode: 400,
+						message: `Unknown action: ${action}`,
+					});
 			}
-
-			return {
-				success: true,
-				message: run.status === "running"
-					? "Avbrott begärt - pågående nod slutförs först"
-					: "Körningen är redan avslutad",
-				run,
-			};
-		}
-
-		case "rollback-talos":
-		case "revert-talos": {
-			// `revert-talos` fanns före körningen med nodval; samma sak nu,
-			// men en nod i taget och bara med frisk etcd.
-			if (!node) {
-				throw createError({
-					statusCode: 400,
-					message: "Ange vilken nod som ska rullas tillbaka",
-				});
-			}
-
-			const message = await rollbackNode(node);
-
-			return { success: true, message, run: await getRunState() };
-		}
-
-		case "upgrade-kubernetes": {
-			const target = parseVersion(version);
-			const run = await startKubernetesUpgrade({ version: target });
-
-			return {
-				success: true,
-				message: `Kubernetes-uppgradering till v${target} startad - följ loggen på sidan`,
-				run,
-			};
-		}
-
-		default:
-			throw createError({
-				statusCode: 400,
-				message: `Unknown action: ${action}`,
-			});
-	}
+		},
+	);
 });

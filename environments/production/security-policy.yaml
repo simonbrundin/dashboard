@@ -16,3 +16,13 @@ spec:
       name: "dashboard-oidc-client"
     redirectURL: "https://dashboard.simonbrundin.com/oauth2/callback"
     logoutPath: "/logout"
+    # Dashboarden läser ID-tokenet för audit-logg och behörighet. Envoy
+    # skriver standard-cookien krypterad/opak, så portalen behöver klartext
+    # i en fast cookie. Tokenet verifieras mot Zitadels JWKS i dashboarden.
+    # profile/email ger e-post och preferred_username i ID-tokenet.
+    scopes: ["openid", "profile", "email"]
+    disableTokenEncryption: true
+    cookieNames:
+      idToken: "portal_id_token"
+    # Förnya sessionen tyst i bakgrunden (fanns även på den körande policyn).
+    refreshToken: true

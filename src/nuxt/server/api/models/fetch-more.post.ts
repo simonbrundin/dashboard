@@ -20,6 +20,7 @@ import {
 } from '../../utils/benchmarkCosts'
 import { fetchCodingAgentBenchmarks, type CodingAgentBenchmark } from '../../utils/fetchCodingAgents'
 import { importPinchBench, relinkPinchBenchResults } from '../../utils/fetchPinchBench'
+import { recordPortalActionResult, requirePortalPermission } from '../../utils/portalAuth'
 
 interface ProgressPayload {
   phase: 'fetching' | 'adding_models' | 'scraping_prices' | 'pinch_bench' | 'done' | 'error'
@@ -124,9 +125,17 @@ async function scrapeMissingPrices(stream: ProgressStream): Promise<{ pricesAdde
   return { pricesAdded, total }
 }
 
+const FETCH_MORE_META = {
+  action: 'models.fetch-more' as const,
+  targetType: 'models',
+  summary: 'Hämtar och synkar modeller från Artificial Analysis'
+}
+
 export default defineEventHandler(async (event) => {
+  const actor = await requirePortalPermission(event, FETCH_MORE_META)
   const stream = createProgressStream(event)
   let pinchSummary: string | null = null
+  let failureMessage: string | null = null
 
   try {
     await ensureModelsSchema()
@@ -201,6 +210,7 @@ export default defineEventHandler(async (event) => {
   } catch (error: unknown) {
     console.error('Failed to fetch more:', error)
     const errorMessage = error instanceof Error ? error.message : 'Misslyckades'
+    failureMessage = errorMessage
     // A failed Artificial Analysis sync does not undo the PinchBench import,
     // so the summary is kept in the message.
     const message = pinchSummary ? `${errorMessage} · ${pinchSummary}` : errorMessage
@@ -214,5 +224,12 @@ export default defineEventHandler(async (event) => {
     })
   } finally {
     event.node.res.end()
+    await recordPortalActionResult(
+      event,
+      FETCH_MORE_META,
+      actor,
+      failureMessage ? 'error' : 'success',
+      failureMessage ? { message: failureMessage } : null
+    )
   }
 })

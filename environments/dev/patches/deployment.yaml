@@ -40,6 +40,9 @@ spec:
           env:
             - name: NODE_ENV
               value: "production"
+            # Kind-dev har ingen OIDC-gateway: lokalt dev-konto med admin-roll.
+            - name: NUXT_PORTAL_DEV_ACTOR
+              value: "local-dev"
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:

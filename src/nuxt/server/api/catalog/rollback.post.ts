@@ -3,6 +3,7 @@ import {
 	createRollbackPr,
 	loadCatalogServices,
 } from "../../utils/catalogActions";
+import { withPortalAction } from "../../utils/portalAuth";
 
 interface RollbackBody {
 	id?: unknown;
@@ -27,29 +28,40 @@ export default defineEventHandler(async (event): Promise<CatalogActionResult> =>
 		});
 	}
 
-	const services = await loadCatalogServices();
-	if (!services) {
-		throw createError({
-			statusCode: 502,
-			statusMessage: "Kunde inte läsa Flux-kustomizationer från klustret",
-		});
-	}
+	return withPortalAction(
+		event,
+		{
+			action: "catalog.rollback",
+			targetType: "kustomization",
+			targetId: id,
+			summary: `Rullar tillbaka ${id} till revisionen ${commit.slice(0, 12)}`,
+		},
+		async () => {
+			const services = await loadCatalogServices();
+			if (!services) {
+				throw createError({
+					statusCode: 502,
+					statusMessage: "Kunde inte läsa Flux-kustomizationer från klustret",
+				});
+			}
 
-	const service = services.find((item) => item.id === id);
-	if (!service) {
-		throw createError({
-			statusCode: 404,
-			statusMessage: `Okänd tjänst i katalogen: ${id}`,
-		});
-	}
+			const service = services.find((item) => item.id === id);
+			if (!service) {
+				throw createError({
+					statusCode: 404,
+					statusMessage: `Okänd tjänst i katalogen: ${id}`,
+				});
+			}
 
-	const result = await createRollbackPr(service, commit);
-	if (!result.success) {
-		throw createError({
-			statusCode: result.statusCode ?? 500,
-			statusMessage: result.message,
-		});
-	}
+			const result = await createRollbackPr(service, commit);
+			if (!result.success) {
+				throw createError({
+					statusCode: result.statusCode ?? 500,
+					statusMessage: result.message,
+				});
+			}
 
-	return result;
+			return result;
+		},
+	);
 });

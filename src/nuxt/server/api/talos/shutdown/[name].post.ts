@@ -1,3 +1,4 @@
+import { withPortalAction } from "../../../utils/portalAuth";
 import { runTalosctl, talosNodeIp } from "../../../utils/talos";
 
 export default eventHandler(async (event) => {
@@ -19,18 +20,31 @@ export default eventHandler(async (event) => {
 		});
 	}
 
-	const result = await runTalosctl(["shutdown"], nodeIp);
+	const reason = typeof body?.reason === "string" ? body.reason.trim() : "";
 
-	if (!result.success) {
-		throw createError({
-			statusCode: 500,
-			message: `Failed to shutdown node ${name}: ${result.stderr}`,
-		});
-	}
+	return withPortalAction(
+		event,
+		{
+			action: "talos.shutdown",
+			targetType: "node",
+			targetId: name,
+			summary: reason ? `Stänger av noden ${name}: ${reason}` : `Stänger av noden ${name}`,
+		},
+		async () => {
+			const result = await runTalosctl(["shutdown"], nodeIp);
 
-	return {
-		success: true,
-		message: `Shutdown initiated for ${name}`,
-		reason: body?.reason,
-	};
+			if (!result.success) {
+				throw createError({
+					statusCode: 500,
+					message: `Failed to shutdown node ${name}: ${result.stderr}`,
+				});
+			}
+
+			return {
+				success: true,
+				message: `Shutdown initiated for ${name}`,
+				reason: body?.reason,
+			};
+		},
+	);
 });
