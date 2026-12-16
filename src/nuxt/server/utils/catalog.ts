@@ -313,17 +313,19 @@ function buildLinks(options: {
 function uniqueDependencies(
 	dependencies: CatalogDependency[],
 ): CatalogDependency[] {
-	const seen = new Set<string>();
-	const result: CatalogDependency[] = [];
+	const byKey = new Map<string, CatalogDependency>();
 
 	for (const dependency of dependencies) {
 		const key = `${dependency.kind}:${dependency.name.toLowerCase()}`;
-		if (seen.has(key)) continue;
-		seen.add(key);
-		result.push(dependency);
+		const existing = byKey.get(key);
+		// En explicit annotation vinner över Flux-ordning (dependsOn) när
+		// samma beroende anges på båda ställena.
+		if (!existing || (existing.origin === "flux" && dependency.origin !== "flux")) {
+			byKey.set(key, dependency);
+		}
 	}
 
-	return result;
+	return [...byKey.values()];
 }
 
 function databaseDependencies(
@@ -340,6 +342,7 @@ function databaseDependencies(
 				detail: instances
 					? `PostgreSQL · ${instances} ${instances === 1 ? "instans" : "instanser"}`
 					: "PostgreSQL",
+				origin: "database" as const,
 			};
 		});
 }
@@ -530,11 +533,13 @@ export function buildCatalog(sources: CatalogSources): CatalogOverview {
 				.map((dependencyName) => ({
 					kind: "component" as const,
 					name: dependencyName,
+					origin: "flux" as const,
 				})),
 			...splitList(metadataValue(metadataSources, "depends-on")).map(
 				(dependencyName) => ({
 					kind: "component" as const,
 					name: dependencyName,
+					origin: "annotation" as const,
 				}),
 			),
 			...databaseDependencies(databases, namespace),

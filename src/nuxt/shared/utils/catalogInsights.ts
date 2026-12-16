@@ -23,6 +23,13 @@ import type {
 	CatalogServiceDetail,
 } from "#shared/types/catalogInsights";
 
+/** Flux dependsOn är deploy-ordning, inte ett tjänstberoende i grafen. */
+export function graphDependencies(service: CatalogService): CatalogDependency[] {
+	return service.dependencies.filter(
+		(dependency) => dependency.origin !== "flux",
+	);
+}
+
 /** Under den här andelen räknas en tjänst som i behov av åtgärd. */
 export const SCORECARD_ATTENTION_THRESHOLD = 70;
 
@@ -379,7 +386,7 @@ export function buildDependencyGraph(overview: CatalogOverview): CatalogDependen
 	};
 
 	for (const service of services) {
-		for (const dependency of service.dependencies) {
+		for (const dependency of graphDependencies(service)) {
 			if (dependency.kind === "database") {
 				const id = `database:${dependency.name.toLowerCase()}`;
 				if (!nodes.has(id)) {

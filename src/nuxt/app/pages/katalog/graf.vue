@@ -4,6 +4,7 @@ import {
   buildDependencyGraph,
   catalogComponentPath,
   dependencyGraphToMermaid,
+  graphDependencies,
 } from '#shared/utils/catalogInsights'
 
 useHead({
@@ -37,10 +38,10 @@ const nodeCounts = computed(() => {
 
 const servicesWithDependencies = computed(() =>
   (data.value?.services ?? [])
-    .filter(service => service.dependencies.length > 0)
+    .filter(service => graphDependencies(service).length > 0)
     .map(service => ({
       ...service,
-      resolved: service.dependencies.map(dependency => {
+      resolved: graphDependencies(service).map(dependency => {
         if (dependency.kind === 'database') return { ...dependency, targetId: null }
         const target = data.value?.services.find(candidate =>
           candidate.id.toLowerCase() === dependency.name.toLowerCase()

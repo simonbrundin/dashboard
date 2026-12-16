@@ -14,6 +14,7 @@ import {
   catalogComponentPath,
   dependencyGraphToMermaid,
   findDependencyTarget,
+  graphDependencies,
 } from '../shared/utils/catalogInsights.ts'
 
 function service(
@@ -304,6 +305,35 @@ test('beroendegrafen markerar degraderade tjänster i Mermaid', () => {
   ]))
   const mermaid = dependencyGraphToMermaid(graph)
   assert.match(mermaid, /\["trasig · degraderad"\]/)
+})
+
+test('flux-ordning (dependsOn) filtreras bort ur beroendegrafen', () => {
+  const plan = service({
+    name: 'plan',
+    dependencies: [
+      { kind: 'component', name: 'bootstrap', origin: 'flux' },
+      { kind: 'component', name: 'gateway', origin: 'annotation' },
+      { kind: 'database', name: 'plan-db', origin: 'database' },
+    ],
+  })
+
+  const graph = buildDependencyGraph(overview([plan]))
+  assert.deepEqual(
+    graph.nodes.map(node => [node.kind, node.label]),
+    [
+      ['service', 'plan'],
+      ['database', 'plan-db'],
+      ['external', 'gateway'],
+    ],
+  )
+  assert.deepEqual(
+    graph.edges.map(edge => [edge.from, edge.to, edge.kind]),
+    [
+      ['flux-system/plan', 'database:plan-db', 'database'],
+      ['flux-system/plan', 'external:gateway', 'component'],
+    ],
+  )
+  assert.deepEqual(graphDependencies(plan).map(dependency => dependency.name), ['gateway', 'plan-db'])
 })
 
 test('tjänstedetaljen visar beroenden, reverse-beroenden och sökbara mål', () => {

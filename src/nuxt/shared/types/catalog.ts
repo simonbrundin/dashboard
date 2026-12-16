@@ -15,6 +15,8 @@ export type CatalogLinkKind = "repo" | "url" | "docs" | "runbook" | "homepage";
 
 export type CatalogDependencyKind = "database" | "component";
 
+export type CatalogDependencyOrigin = "flux" | "annotation" | "database";
+
 export type CatalogStatus = "Ready" | "NotReady" | "Progressing" | "Unknown";
 
 export interface CatalogLink {
@@ -27,6 +29,8 @@ export interface CatalogDependency {
 	kind: CatalogDependencyKind;
 	name: string;
 	detail?: string | null;
+	/** Varifrån beroendet kommer: Flux dependsOn, annotation eller CNPG. */
+	origin?: CatalogDependencyOrigin;
 }
 
 export interface CatalogWorkloads {

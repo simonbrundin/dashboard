@@ -132,7 +132,8 @@ live-data från `/api/catalog`:
 - `/katalog/<id>` - tjänstedetalj med metadata, beroenden, reverse-beroenden,
   länkar, workloads och Flux reconcile-historik (`status.history`).
 - `/katalog/graf` - beroendegraf (Mermaid) över tjänster, databaser och
-  externa komponenter.
+  externa komponenter. Flux `dependsOn` (deploy-ordning, t.ex. `bootstrap`)
+  filtreras bort; grafen visar bara manuella `depends-on` och CNPG-databaser.
 - `/katalog/scorecard` - sju IDP-krav per tjänst: ägare, beskrivning, tier,
   dokumentation, runbook, git-repo och frisk-status.
 - `/katalog/agare` - ägarskapsvy grupperad per owner, med täckning för docs

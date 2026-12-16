@@ -224,10 +224,15 @@ test('annotationer under idp.simonbrundin.com överstyr metadata', () => {
   assert.equal(service.description, 'Planeringsverktyget')
   assert.deepEqual(service.tags, ['plan', 'planning', 'internt', 'viktigt'])
   assert.deepEqual(service.dependencies, [
-    { kind: 'component', name: 'bootstrap' },
-    { kind: 'component', name: 'zitadel' },
-    { kind: 'component', name: 'gateway' },
-    { kind: 'database', name: 'plan-db', detail: 'PostgreSQL · 1 instans' },
+    { kind: 'component', name: 'bootstrap', origin: 'flux' },
+    { kind: 'component', name: 'zitadel', origin: 'annotation' },
+    { kind: 'component', name: 'gateway', origin: 'annotation' },
+    {
+      kind: 'database',
+      name: 'plan-db',
+      detail: 'PostgreSQL · 1 instans',
+      origin: 'database',
+    },
   ])
   assert.equal(service.links.find(link => link.kind === 'docs')?.url, 'https://docs.example.com/plan')
   assert.equal(service.links.find(link => link.kind === 'runbook')?.url, 'https://runbook.example.com/plan')
