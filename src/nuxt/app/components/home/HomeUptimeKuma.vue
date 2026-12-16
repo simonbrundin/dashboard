@@ -231,13 +231,13 @@ function badgeColor(status: UptimeKumaStatus) {
     <template #footer>
       <div class="flex items-center justify-end">
         <UButton
-          to="/status"
+          to="/larm"
           size="xs"
           variant="ghost"
           color="neutral"
           icon="i-lucide-arrow-up-right"
         >
-          Öppna status
+          Öppna monitorer
         </UButton>
       </div>
     </template>

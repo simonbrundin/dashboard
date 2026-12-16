@@ -3,6 +3,7 @@ import type { Component } from 'vue'
 import {
   HomeAlerts,
   HomeBackupStatus,
+  HomeCatalogHealth,
   HomeDiskStatus,
   HomeFluxStatus,
   HomePxeStatus,
@@ -38,6 +39,12 @@ const WIDGETS: HomeWidget[] = [
     id: 'alerts',
     title: 'Larm',
     component: HomeAlerts
+  },
+  {
+    id: 'catalog',
+    title: 'Kataloghälsa',
+    component: HomeCatalogHealth,
+    clientOnly: true
   },
   {
     id: 'flux',

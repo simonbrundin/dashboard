@@ -1,5 +1,5 @@
 // Plockar ut avvikande Flux-resurser (NotReady/Progressing) ur statusvyn.
-// Delas av /status och kan testas med node --test.
+// Delas av Flux-widgeten och kan testas med node --test.
 
 export interface FluxStatusResourceLike {
 	name: string;

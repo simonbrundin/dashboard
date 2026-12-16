@@ -110,7 +110,7 @@ test('bygger sökträffar för tjänster, komponenter, docs, PR:er, deployments 
   const monitors = groups[5]?.items ?? []
   assert.equal(monitors[0]?.to, 'https://dashboard.simonbrundin.com')
   assert.equal(monitors[0]?.target, '_blank')
-  assert.equal(monitors[1]?.to, '/status')
+  assert.equal(monitors[1]?.to, '/larm')
   assert.equal(monitors[1]?.target, undefined)
 })
 

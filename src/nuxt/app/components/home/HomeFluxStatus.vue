@@ -243,19 +243,6 @@ onUnmounted(() => {
       </span>
     </div>
 
-    <template #footer>
-      <div class="flex items-center justify-end">
-        <UButton
-          to="/status"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          icon="i-lucide-arrow-up-right"
-        >
-          Öppna status
-        </UButton>
-      </div>
-    </template>
   </UCard>
 </template>
 

@@ -3,8 +3,7 @@ import type { DeliveryOverview } from '~/types'
 import type { CiOverview, CiState } from '#shared/types/ci'
 
 const { data, error, status, refresh } = await useFetch<DeliveryOverview>('/api/delivery', {
-  // Lazy som github-repos-sidan: API:t gör kubectl- och GitHub-anrop
-  // som inte ska blockera SSR.
+  // API:t gör kubectl- och GitHub-anrop som inte ska blockera SSR.
   lazy: true
 })
 

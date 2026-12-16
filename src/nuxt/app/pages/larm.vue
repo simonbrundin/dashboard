@@ -5,6 +5,13 @@ import type {
   AlertSeverity,
 } from '#shared/types/alerts'
 import { formatAlertForCopy, sortAlerts } from '#shared/utils/alerts'
+import type { UptimeKumaMonitor, UptimeKumaResponse } from '#shared/types/uptimeKuma'
+import {
+  formatCertDays,
+  formatResponseTime,
+  formatUptime,
+  statusLabel,
+} from '#shared/utils/uptimeKuma'
 
 useHead({
   title: 'Larm | Dashboard',
@@ -20,6 +27,26 @@ useHead({
 const { data, error, status, refresh } = await useFetch<AlertsResponse>('/api/alerts', {
   lazy: true,
 })
+
+const {
+  data: kuma,
+  error: kumaError,
+  refresh: refreshKuma,
+} = await useFetch<UptimeKumaResponse>('/api/uptime-kuma', { lazy: true })
+
+async function refreshAll() {
+  await Promise.all([refresh(), refreshKuma()])
+}
+
+const kumaFailure = computed(() => {
+  if (kumaError.value) return 'Anropet till dashboardens API misslyckades.'
+  const response = kuma.value
+  return response && !response.ok ? response.error : null
+})
+
+const monitors = computed<UptimeKumaMonitor[]>(() =>
+  kuma.value?.ok ? kuma.value.monitors : [],
+)
 
 const search = ref('')
 const severityFilter = ref('all')
@@ -160,6 +187,22 @@ const severityLabels: Record<AlertSeverity, string> = {
   unknown: 'Okänd',
 }
 
+const CERT_WARNING_DAYS = 14
+
+function dotClass(monitorStatus: UptimeKumaMonitor['status']) {
+  if (monitorStatus === 1) return 'bg-success'
+  if (monitorStatus === 0) return 'bg-error'
+  if (monitorStatus === 2) return 'bg-muted'
+  return 'bg-warning'
+}
+
+function badgeColor(monitorStatus: UptimeKumaMonitor['status']) {
+  if (monitorStatus === 1) return 'success'
+  if (monitorStatus === 0) return 'error'
+  if (monitorStatus === 2) return 'neutral'
+  return 'warning'
+}
+
 function severityColor(severity: AlertSeverity) {
   if (severity === 'critical') return 'error'
   if (severity === 'warning') return 'warning'
@@ -234,7 +277,7 @@ function relativeTime(date?: string | null) {
             color="neutral"
             variant="ghost"
             :loading="status === 'pending'"
-            @click="refresh()"
+            @click="refreshAll()"
           />
         </template>
       </UDashboardNavbar>
@@ -480,6 +523,82 @@ function relativeTime(date?: string | null) {
               <p v-if="silence.endsAt" class="text-xs text-muted">
                 Går ut {{ relativeTime(silence.endsAt) }}
               </p>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <h2 class="text-lg font-medium mb-1">
+            Uptime Kuma
+          </h2>
+          <p class="text-sm text-muted mb-3">
+            Alla monitorer, sorterade med problem först.
+          </p>
+          <div v-if="kumaFailure" class="flex items-start gap-3 p-4 rounded-lg border border-default">
+            <UIcon name="i-lucide-plug-zap" class="size-5 text-error shrink-0" />
+            <div>
+              <p class="text-sm font-medium">
+                Ingen kontakt med Uptime Kuma
+              </p>
+              <p class="text-xs text-muted mt-1 break-words">
+                {{ kumaFailure }}
+              </p>
+            </div>
+          </div>
+          <div v-else-if="!monitors.length" class="p-4 rounded-lg border border-default text-sm text-muted">
+            Inga monitorer i Uptime Kuma.
+          </div>
+          <div v-else class="rounded-lg border border-default divide-y divide-default">
+            <div
+              v-for="monitor in monitors"
+              :key="monitor.id"
+              class="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+            >
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="size-2 rounded-full shrink-0" :class="dotClass(monitor.status)" />
+                <a
+                  v-if="monitor.url"
+                  :href="monitor.url"
+                  target="_blank"
+                  rel="noopener"
+                  class="text-sm font-medium text-highlighted hover:underline truncate"
+                >
+                  {{ monitor.name }}
+                </a>
+                <span v-else class="text-sm font-medium truncate">{{ monitor.name }}</span>
+                <span v-if="monitor.url" class="text-xs text-muted truncate hidden md:inline">
+                  {{ monitor.url }}
+                </span>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <span
+                  v-if="monitor.uptime1d !== null"
+                  class="text-xs text-muted font-mono tabular-nums"
+                  title="Upptid senaste dygnet"
+                >
+                  {{ formatUptime(monitor.uptime1d) }}
+                </span>
+                <span
+                  v-if="monitor.responseTime !== null"
+                  class="text-xs text-muted font-mono tabular-nums w-14 text-right"
+                  title="Svarstid"
+                >
+                  {{ formatResponseTime(monitor.responseTime) }}
+                </span>
+                <UBadge
+                  v-if="monitor.certDaysRemaining !== null && monitor.certDaysRemaining < CERT_WARNING_DAYS"
+                  color="warning"
+                  variant="subtle"
+                  size="sm"
+                  title="Dagar kvar på TLS-certifikatet"
+                >
+                  <UIcon name="i-lucide-lock" class="size-3 mr-1" />
+                  {{ formatCertDays(monitor.certDaysRemaining) }}
+                </UBadge>
+                <UBadge :color="badgeColor(monitor.status)" variant="subtle" size="sm">
+                  {{ statusLabel(monitor.status) }}
+                </UBadge>
+              </div>
             </div>
           </div>
         </section>

@@ -204,7 +204,7 @@ export function buildSearchGroups(input: SearchIndexInput): SearchGroup[] {
 				label: monitor.name,
 				description: monitor.url || "Uptime Kuma-monitor",
 				icon: "i-lucide-activity",
-				to: monitor.url || "/status",
+				to: monitor.url || "/larm",
 				...(monitor.url ? { target: "_blank" as const } : {}),
 			})),
 		});

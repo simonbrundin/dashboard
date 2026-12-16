@@ -26,12 +26,6 @@ const baseLinks: NavigationMenuItem[] = [
     onSelect: close
   },
   {
-    label: 'Status',
-    icon: 'i-lucide-activity',
-    to: '/status',
-    onSelect: close
-  },
-  {
     label: 'Larm',
     icon: 'i-lucide-bell-ring',
     to: '/larm',
@@ -93,6 +87,10 @@ const baseLinks: NavigationMenuItem[] = [
     onSelect: close
   },
   {
+    label: 'Leverans',
+    type: 'label'
+  },
+  {
     label: 'Delivery',
     icon: 'i-lucide-rocket',
     to: '/delivery',
@@ -102,12 +100,6 @@ const baseLinks: NavigationMenuItem[] = [
     label: 'DORA',
     icon: 'i-lucide-gauge',
     to: '/dora',
-    onSelect: close
-  },
-  {
-    label: 'GitHub Repos',
-    icon: 'i-lucide-git-branch',
-    to: '/github-repos',
     onSelect: close
   },
   {
@@ -121,17 +113,20 @@ const baseLinks: NavigationMenuItem[] = [
       {
         label: 'All Nodes',
         icon: 'i-lucide-list',
-        to: '/talos'
+        to: '/talos',
+        onSelect: close
       },
       {
         label: 'Cluster Overview',
         icon: 'i-lucide-layout-dashboard',
-        to: '/talos/cluster'
+        to: '/talos/cluster',
+        onSelect: close
       },
       {
         label: 'Upgrade',
         icon: 'i-lucide-upload',
-        to: '/talos/upgrade'
+        to: '/talos/upgrade',
+        onSelect: close
       }
     ],
     onSelect: close
@@ -165,12 +160,25 @@ const baseLinks: NavigationMenuItem[] = [
   {
     label: 'Projekt',
     icon: 'i-lucide-folder-open',
-    to: '/docs',
+    children: [
+      {
+        label: 'Alla projekt',
+        icon: 'i-lucide-folder-open',
+        to: '/docs',
+        onSelect: close
+      }
+    ],
     onSelect: close
   },
   {
     label: 'System',
     type: 'label'
+  },
+  {
+    label: 'Aktivitetslogg',
+    icon: 'i-lucide-scroll-text',
+    to: '/logg',
+    onSelect: close
   },
   {
     label: 'Inställningar',
@@ -181,16 +189,17 @@ const baseLinks: NavigationMenuItem[] = [
 ]
 
 const links = computed<NavigationMenuItem[]>(() => {
-  const items = [...baseLinks]
-  const docsIndex = items.findIndex(item => item.to === '/docs')
   const docsItems = (docsNav.value ?? []).map((item): NavigationMenuItem => ({
     label: item.title,
     icon: item.icon || 'i-lucide-file-text',
     to: `/docs/${item.repo}${item.slug ? `/${item.slug}` : ''}`,
     onSelect: close
   }))
-  items.splice(docsIndex === -1 ? items.length : docsIndex + 1, 0, ...docsItems)
-  return items
+  if (docsItems.length === 0) return baseLinks
+
+  return baseLinks.map(item => item.label === 'Projekt'
+    ? { ...item, children: [...(item.children ?? []), ...docsItems] }
+    : item)
 })
 
 function flatten(items: NavigationMenuItem[]): NavigationMenuItem[] {
