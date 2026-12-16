@@ -545,6 +545,8 @@ variant="subtle">
           </div>
         </section>
 
+        <CatalogSecuritySection :security="service.security" />
+
         <section>
           <h2 class="text-lg font-medium mb-3">
             Åtgärder

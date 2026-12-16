@@ -47,6 +47,7 @@ function service(
     lastReconciled: null,
     history: [],
     workloads: null,
+    security: null,
     previewEnvironments: 0,
     language: null,
     private: false,
@@ -108,6 +109,7 @@ test('scorecard poängsätter sju IDP-krav och sorterar sämst först', () => {
     tier: 1,
     healthy: true,
     repo: 'simonbrundin/komplett',
+    security: { scannedImages: 1, critical: 0, high: 0, medium: 2, low: 5, unknown: 0, lastScannedAt: '2026-12-16T10:00:00Z', topVulnerabilities: [] },
     links: [
       { kind: 'repo', label: 'GitHub-repo', url: 'https://github.com/simonbrundin/komplett' },
       { kind: 'docs', label: 'Dokumentation', url: 'https://docs.example.com/komplett' },
@@ -129,7 +131,7 @@ test('scorecard poängsätter sju IDP-krav och sorterar sämst först', () => {
   assert.equal(scorecard.entries.length, 2)
   assert.equal(scorecard.entries[0]?.name, 'trasig')
   assert.equal(scorecard.entries[0]?.score, 0)
-  assert.equal(scorecard.entries[0]?.total, 7)
+  assert.equal(scorecard.entries[0]?.total, 8)
   assert.equal(scorecard.entries[0]?.percentage, 0)
   assert.equal(scorecard.entries[0]?.checks.every(check => !check.passed), true)
 
@@ -150,7 +152,7 @@ test('scorecard poängsätter sju IDP-krav och sorterar sämst först', () => {
     total: 2,
     percentage: 50,
   })
-  assert.equal(scorecard.summary.byCheck.length, 7)
+  assert.equal(scorecard.summary.byCheck.length, 8)
 })
 
 test('scorecard hanterar en tom katalog', () => {

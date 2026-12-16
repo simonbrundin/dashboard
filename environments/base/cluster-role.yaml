@@ -66,6 +66,11 @@ rules:
   - apiGroups: ["wgpolicyk8s.io"]
     resources: ["policyreports"]
     verbs: ["get", "list"]
+  # Trivy Operator: VulnerabilityReports lases av katalog-API:t for
+  # sakerhetssammanfattningen. Bara lasning - inget skrivs.
+  - apiGroups: ["aquasecurity.github.io"]
+    resources: ["vulnerabilityreports"]
+    verbs: ["get", "list"]
   # Larmvyn: Prometheus (/api/v1/alerts) och Alertmanager
   # (/api/v2/alerts, /api/v2/silences) nås via Kubernetes service-proxy.
   # get läser larm och tystnader; create/delete används av "Tysta" och

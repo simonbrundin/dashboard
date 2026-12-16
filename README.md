@@ -93,6 +93,7 @@ valts i UI:t, som sparas som overrides i dashboardens databas (`catalog_icons`):
 - Kubernetes (namespaces, deployments, httproutes) ger URL:er, workload-hälsa
   och antal preview-miljöer.
 - CloudNativePG (`clusters.postgresql.cnpg.io`) ger databasberoenden.
+- Trivy Operator (`VulnerabilityReports`) ger säkerhetssammanfattning per tjänst.
 - GitHub (repos) ger beskrivning, språk, topics och repo-länkar. Repon som
   inte deployas av Flux visas under "Komponenter utanför driften".
 
@@ -134,13 +135,14 @@ Katalogen har fördjupade vyer under `/katalog/...` - de flesta läser samma
 live-data från `/api/catalog`:
 
 - `/katalog/<id>` - tjänstedetalj med metadata, beroenden, reverse-beroenden,
-  länkar, workloads, tillförlitlighet (SLO) och Flux reconcile-historik
+  länkar, workloads, säkerhet (Trivy), tillförlitlighet (SLO) och Flux reconcile-historik
   (`status.history`).
 - `/katalog/graf` - beroendegraf (Mermaid) över tjänster, databaser och
   externa komponenter. Flux `dependsOn` (deploy-ordning, t.ex. `bootstrap`)
   filtreras bort; grafen visar bara manuella `depends-on` och CNPG-databaser.
-- `/katalog/scorecard` - sju IDP-krav per tjänst: ägare, beskrivning, tier,
-  dokumentation, runbook, git-repo och frisk-status.
+- `/katalog/scorecard` - åtta IDP-krav per tjänst: ägare, beskrivning, tier,
+  dokumentation, runbook, git-repo, frisk-status och säkerhet (Trivy: inga
+  kritiska eller höga sårbarheter).
 - `/katalog/slo` - tillförlitlighet och felbudget per tjänst: Uptime Kumas
   upptid över 30 dagar (även 1 d) matchas mot katalogen på värdnamn, mål per
   tier eller `slo`-annotation, felbudget i minuter/procent, certifikatdagar
@@ -155,6 +157,17 @@ live-data från `/api/catalog`:
 - `/katalog/policy` - Kyvernos PolicyReports via `/api/policies`. I prod
   krävs läsrätt på `policyreports.wgpolicyk8s.io` i
   `environments/base/cluster-role.yaml`.
+
+### Säkerhet (Trivy)
+
+Trivy Operator (chart 0.39.0, `components/trivy-operator`) skannar
+container-images och skriver `VulnerabilityReports`. Katalogen läser dem via
+`/api/catalog` och varje tjänst får en säkerhetssammanfattning (kritiska, höga,
+medel, låga, okända samt de 10 allvarligaste fynden). Namespaces kommer från
+kustomizationens Flux-inventering, med tjänstens namespace som fallback.
+Säkerhetskravet i scorecardet kräver minst en skannad image och noll kritiska
+eller höga sårbarheter. ClusterRole behöver `get`/`list` på
+`vulnerabilityreports.aquasecurity.github.io`.
 
 ### Tillförlitlighet (SLO)
 

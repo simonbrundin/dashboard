@@ -695,3 +695,39 @@ test('preview-kustomizationer känns igen på namn, path eller branch', () => {
     false,
   )
 })
+
+
+test('sakerhetssammanfattningen foljer workload-namespaces', () => {
+  const overview = buildCatalog(sources({
+    kustomizations: [
+      kustomization('dashboard', {
+        spec: { sourceRef: { kind: 'GitRepository', name: 'dashboard' }, targetNamespace: 'dashboard' },
+        status: {
+          conditions: [{ type: 'Ready', status: 'True' }],
+          inventory: { entries: [
+            { id: 'dashboard_dashboard-app_apps_Deployment' },
+          ] },
+        },
+      }),
+      kustomization('api', {
+        spec: { sourceRef: { kind: 'GitRepository', name: 'api' }, targetNamespace: 'api' },
+        status: { conditions: [{ type: 'Ready', status: 'True' }] },
+      }),
+    ],
+    vulnerabilityReports: [
+      { metadata: { namespace: 'dashboard' }, report: { artifact: { repository: 'app', digest: 'sha256:d' }, summary: { highCount: 1, mediumCount: 2 }, vulnerabilities: [{ vulnerabilityID: 'CVE-1', severity: 'HIGH', resource: 'lib', installedVersion: '1', fixedVersion: '2' }] } },
+      { metadata: { namespace: 'api' }, report: { artifact: { repository: 'api', digest: 'sha256:a' }, summary: { highCount: 1 } } },
+    ],
+  }))
+
+  const dashboard = overview.services.find(service => service.name === 'dashboard')
+  assert.ok(dashboard)
+  assert.equal(dashboard.security?.scannedImages, 1)
+  assert.deepEqual(
+    [dashboard.security?.critical, dashboard.security?.high, dashboard.security?.medium],
+    [0, 1, 2],
+  )
+  assert.equal(dashboard.security?.topVulnerabilities[0]?.id, 'CVE-1')
+  const api = overview.services.find(service => service.name === 'api')
+  assert.equal(api?.security?.high, 1)
+})

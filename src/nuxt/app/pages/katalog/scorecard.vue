@@ -13,7 +13,7 @@ useHead({
     {
       name: 'description',
       content:
-        'Scorecard för tjänstekatalogen: ägare, beskrivning, tier, dokumentation, runbook, git-repo och live-status per tjänst.',
+        'Scorecard för tjänstekatalogen: ägare, beskrivning, tier, dokumentation, runbook, git-repo, live-status och säkerhet per tjänst.',
     },
   ],
 })
@@ -124,9 +124,9 @@ function barColor(percentage: number) {
       <div v-else class="flex flex-col gap-8">
         <div class="rounded-lg border border-default p-4 text-sm leading-6">
           <p class="text-muted">
-            Varje tjänst poängsätts på sju krav som en IDP-portal brukar följa upp:
-            ägare, beskrivning, tier, dokumentation, runbook, git-repo och live-status.
-            Poängen är en spegling av metadata och Flux/Kubernetes-läget – inget sparas.
+            Varje tjänst poängsätts på åtta krav som en IDP-portal brukar följa upp:
+            ägare, beskrivning, tier, dokumentation, runbook, git-repo, live-status och
+            säkerhet (Trivy: inga kritiska eller höga sårbarheter).
           </p>
         </div>
 
@@ -152,7 +152,7 @@ function barColor(percentage: number) {
           <h2 class="text-lg font-medium mb-3">
             Krav per kontroll
           </h2>
-          <div class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-4">
+          <div class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-4">
             <div
               v-for="check in scorecard?.summary.byCheck ?? []"
               :key="check.id"

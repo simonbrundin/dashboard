@@ -1,6 +1,6 @@
 ---
 title: Scorecard
-description: Hur scorecarden poängsätter varje tjänst i katalogen - syftet, de sju kraven, gränserna och var datan kommer ifrån.
+description: Hur scorecarden poängsätter varje tjänst i katalogen - syftet, de åtta kraven, gränserna och var datan kommer ifrån.
 order: 1
 navOrder: 20
 icon: i-lucide-gauge
@@ -10,7 +10,7 @@ updated: 2026-12-16
 # Scorecard
 
 Scorecarden svarar på en enda fråga: **är tjänsten redo att drivas som en
-tjänst?** Varje tjänst i tjänstekatalogen får 0–7 poäng utifrån sju krav som en
+tjänst?** Varje tjänst i tjänstekatalogen får 0–8 poäng utifrån åtta krav som en
 IDP-portal (Backstage-modellen) brukar följa upp. Vyerna visar sämst först, så
 att det som saknar mest metadata hamnar överst.
 
@@ -35,10 +35,10 @@ Poängen är en **spegling av läget just nu**: den räknas ut från
 `/api/catalog` vid varje sidvisning och sparas inte i databasen. Enda undantaget
 i katalogen är ikonval, som inte ingår i scorecarden.
 
-## De sju kraven
+## De åtta kraven
 
 Varje krav är antingen uppfyllt eller inte - inga delpoäng. Poängen är antalet
-uppfyllda krav (0–7), procenten `round(poäng / 7 × 100)`.
+uppfyllda krav (0–8), procenten `round(poäng / 8 × 100)`.
 
 | #   | Krav          | Etikett i vyn | Uppfyllt när                             | Varifrån                                                                                                                               |
 | --- | ------------- | ------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
@@ -49,6 +49,7 @@ uppfyllda krav (0–7), procenten `round(poäng / 7 × 100)`.
 | 5   | `runbook`     | Runbook       | En länk av typen `runbook` med URL finns | `idp.simonbrundin.com/runbook`, annars automatiskt från `docs/runbook.md` eller `docs/runbook/<tjänst>.md` (se [Vad runbook betyder](#vad-runbook-betyder)) |
 | 6   | `repo`        | Git-repo      | `repo` eller `repoUrl` är satt           | Flux `GitRepository`-URL:en eller GitHub-repot                                                                                         |
 | 7   | `healthy`     | Frisk         | Tjänsten är frisk                        | Flux-kustomizationens `Ready`-condition **och** att alla deployments i namespacet har `readyReplicas >= replicas` (och `replicas > 0`) |
+| 8   | `security`    | Säkerhet      | Trivy har skannat minst en image och rapporten har 0 kritiska och 0 höga sårbarheter | Trivy Operators `VulnerabilityReports` för kustomizationens workload-namespaces via Flux-inventory (se [Säkerhet](#vad-säkerhet-betyder)) |
 
 Detaljer som är lätta att missa:
 
@@ -72,10 +73,10 @@ Detaljer som är lätta att missa:
 - Metadata läses med **annotation före label**, och **kustomization före
   namespace**.
 
-Alla sju kan åtgärdas med metadata utan att röra tjänstens kod - lägg till
-annotationerna under `idp.simonbrundin.com/` på Flux-kustomizationen (se
-metadatatabellen i dashboard-repots `README.md` och rubriken
-[Så sätts värdena](#så-sätts-värdena)).
+De fem metadata-styrda kraven kan åtgärdas med metadata utan att röra
+tjänstens kod - lägg till annotationerna under `idp.simonbrundin.com/` på
+Flux-kustomizationen (se metadatatabellen i dashboard-repots `README.md` och
+rubriken [Så sätts värdena](#så-sätts-värdena)). `repo`, `healthy` och `security` räknas ut från Git/Flux respektive Trivy.
 
 ### Vad tier betyder
 
@@ -90,7 +91,7 @@ tjänster som får stå still:
 | 2    | Viktig        | Intern tjänst som behövs i vardagen. Samma grundkrav, men tål kortare avbrott.                                                             |
 | 3+   | Stödjande     | Verktyg, experiment och engångstjänster. Lägre krav på beredskap.                                                                          |
 
-Poängen med fältet är **prioritering**: scorecarden visar sju likvärdiga kryss
+Poängen med fältet är **prioritering**: scorecarden visar åtta likvärdiga kryss
 per tjänst, men tier talar om vilka kryss som är dyrast att missa. En tier
 1-tjänst utan runbook är allvarligare än en tier 3-tjänst utan runbook.
 Värdet visas också som en `Tier 1`-badge i tjänstedetaljen, ägarskapsvyn och
@@ -139,13 +140,27 @@ en icke-tom URL - från annotationen `idp.simonbrundin.com/runbook` eller
 automatiskt från `docs/runbook.md` eller `docs/runbook/<tjänst>.md`. Den
 bedömer inte om innehållet är komplett.
 
+### Vad säkerhet betyder
+
+Säkerhetskravet kommer från Trivy Operator, som skapar en
+`VulnerabilityReport` per workload-image. Dashboarden läser rapporterna live
+och sammanfattar dem per namespace per tjänst - de namespaces som
+kustomizationens Flux-inventering pekar ut (fallback: tjänstens namespace).
+Sista rapporten per image-digest vinner.
+
+Kravet är uppfyllt när minst en image skannats och inga kritiska eller höga
+sårbarheter finns. Medel/låga/okända fäller inte kravet men visas i
+tjänstedetaljens Säkerhet-sektion. Installation: `trivy-operator` (chart
+0.39.0), ClusterRole behöver `get/list` på
+`vulnerabilityreports.aquasecurity.github.io`.
+
 ## Så sätts värdena
 
 Kraven `owner`, `description`, `tier`, `docs` och `runbook` styrs av metadata
 på **Flux-kustomizationen** för tjänsten. `docs` och `runbook` har dessutom
 automatiska fallbacks från repots dokumentation (rot-README och `docs/`) (se
-[Vad runbook betyder](#vad-runbook-betyder)). `repo` och `healthy` räknas ut
-från Flux respektive live-läget och kan inte sättas med metadata.
+[Vad runbook betyder](#vad-runbook-betyder)). `repo`, `healthy` och `security` räknas ut
+från Flux/Git, live-läget respektive Trivy och kan inte sättas med metadata.
 
 ### Var metadatan bor
 
@@ -203,6 +218,7 @@ spec:
 | `runbook`     | `idp.simonbrundin.com/runbook`     | URL; `https://` läggs på om schemat saknas                     | Automatisk länk till `/docs/<repo>/runbook` (`docs/runbook.md`) eller `/docs/<repo>/runbook/<tjänst>` (`docs/runbook/<tjänst>.md`), annars underkänt                                                                      |
 | `repo`        | -                                  | Sätts inte med annotation                                      | Flux `GitRepository`-URL:en eller GitHub-repot, alltid satt för Flux-tjänster           |
 | `healthy`     | -                                  | Sätts inte med metadata                                        | Räknas ut live från Flux-kustomizationens `Ready`-condition och namespacets deployments |
+| `security`    | -                                  | Sätts inte med metadata                                        | Trivy Operators `VulnerabilityReports` för kustomizationens workload-namespaces; utan skanning = underkänt |
 
 ### Ändra och verifiera
 
@@ -232,13 +248,13 @@ stället för att lägga en annotation. `tier` har ingen sådan fallback.
 
 | Andel uppfyllda krav | Status                                    | Färg i vyn |
 | -------------------- | ----------------------------------------- | ---------- |
-| 100 % (7/7)          | Perfekt - räknas i `Perfekta`             | `success`  |
+| 100 % (8/8)          | Perfekt - räknas i `Perfekta`             | `success`  |
 | 85–99 %              | Bra                                       | `success`  |
 | 70–84 %              | Bevaka                                    | `warning`  |
 | Under 70 %           | **Behöver åtgärd** - räknas i `Under 70%` | `error`    |
 
-- **Gränsen för åtgärd** är `SCORECARD_ATTENTION_THRESHOLD = 70`. 5 av 7 rätt
-  ger 71 % och klarar gränsen; 4 av 7 ger 57 % och hamnar under den.
+- **Gränsen för åtgärd** är `SCORECARD_ATTENTION_THRESHOLD = 70`. 6 av 8 rätt
+  ger 75 % och klarar gränsen; 5 av 8 ger 63 % och hamnar under den.
 - **Sortering**: lägst procent först, därefter namn. Perfekt poäng hamnar sist.
 - **Snittpoäng** är medelvärdet av tjänsternas procent, avrundat till heltal.
   Tom katalog ger `-` (inget värde), inte 0.
@@ -247,9 +263,9 @@ stället för att lägga en annotation. `tier` har ingen sådan fallback.
 
 - **Tjänster** - antal tjänster i katalogen.
 - **Snittpoäng** - medelprocent över alla tjänster.
-- **Perfekta** - tjänster med 7/7.
+- **Perfekta** - tjänster med 8/8.
 - **Under 70%** - tjänster under åtgärdsgränsen.
-- **Krav per kontroll** - för varje av de sju kraven: hur många tjänster som
+- **Krav per kontroll** - för varje av de åtta kraven: hur många tjänster som
   uppfyller det (`passed/total`) och andel i procent. Det visar om en saknad
   egenskap är systematisk (t.ex. ingen har `runbook`) eller lokal för en tjänst.
 
@@ -270,6 +286,6 @@ cd src/nuxt
 nub run test
 ```
 
-Testerna täcker en komplett tjänst (7/7), en helt ofullständig tjänst (0/7),
+Testerna täcker en komplett tjänst (8/8), en helt ofullständig tjänst (0/8),
 sortering, sammanfattningssiffrorna, `byCheck` per krav samt en tom katalog
 (`averagePercentage: null` och `percentage: null` per krav).
