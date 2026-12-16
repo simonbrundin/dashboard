@@ -58,3 +58,29 @@ export function moveWidget(
   next.splice(to, 0, draggedId)
   return next
 }
+
+/**
+ * Delar en ordnad lista i ett antal kolumner så jämnt som möjligt.
+ *
+ * Kolumnerna fylls i ordning (första kolumnen får de överblivande korten
+ * först), så att ordningen är densamma som i den sparade listan och inget
+ * kort hoppar mellan kolumner när antalet ändras.
+ */
+export function splitWidgetColumns<T>(
+  items: readonly T[],
+  columnCount: number
+): T[][] {
+  const columns = Math.max(1, Math.min(columnCount, items.length || 1))
+  const base = Math.floor(items.length / columns)
+  const extra = items.length % columns
+  const result: T[][] = []
+  let index = 0
+
+  for (let column = 0; column < columns; column++) {
+    const size = base + (column < extra ? 1 : 0)
+    result.push(items.slice(index, index + size))
+    index += size
+  }
+
+  return result
+}

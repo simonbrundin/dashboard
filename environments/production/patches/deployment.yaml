@@ -18,11 +18,6 @@ spec:
             # användarnamn och Zitadel-sub. Övriga inloggade är viewer.
             - name: NUXT_PORTAL_ADMINS
               value: "simonbrundin@gmail.com,simonbrundin,346062090475757945"
-            - name: NUXT_MINIMAX_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: dashboard-auth
-                  key: NUXT_MINIMAX_API_KEY
           envFrom:
             - secretRef:
                 name: dashboard-uptime-kuma

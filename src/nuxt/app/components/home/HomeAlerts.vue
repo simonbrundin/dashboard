@@ -10,7 +10,6 @@ import {
 const { data, status, error, refresh } = await useFetch<AlertsResponse>('/api/alerts')
 
 const alerts = computed(() => data.value?.alerts ?? [])
-const summary = computed(() => data.value?.summary)
 
 /**
  * Bara larm som är värda att agera på (allt utom Watchdog/InfoInhibitor).
@@ -145,33 +144,28 @@ function relativeTime(date?: string | null): string {
 </script>
 
 <template>
-  <UCard :ui="{ header: 'px-4 py-2.5', body: 'p-0 sm:p-0', footer: 'px-4 py-2' }">
+  <UCard :ui="{ root: 'flex h-full min-h-0 flex-col', header: 'px-3 py-1.5', body: 'min-h-0 flex-1 overflow-y-auto p-0 sm:p-0' }">
     <template #header>
       <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2 min-w-0">
-          <UIcon name="i-lucide-bell-ring" class="size-5 text-primary shrink-0" />
-          <span class="font-medium truncate">Larm</span>
-          <span
-            v-if="summary && actionableSummary.total"
-            class="text-xs text-muted shrink-0"
-          >
-            {{ actionableSummary.total }} aktiva
-          </span>
+        <div class="flex items-center gap-1.5 min-w-0">
+          <UIcon name="i-lucide-bell-ring" class="size-4 text-primary shrink-0" />
+          <span class="text-sm font-medium truncate">Larm</span>
         </div>
 
-        <div class="flex items-center gap-1.5 shrink-0">
+        <div class="flex items-center gap-1 shrink-0">
           <template v-if="isLoading">
-            <UBadge color="neutral" variant="subtle">
+            <UBadge color="neutral" variant="subtle" size="xs">
               <UIcon name="i-lucide-loader" class="size-3 mr-1 animate-spin" />
               Hämtar
             </UBadge>
           </template>
 
-          <template v-else-if="summary">
+          <template v-else-if="data">
             <UBadge
               v-if="actionableSummary.critical > 0"
               color="error"
               variant="subtle"
+              size="xs"
             >
               <UIcon name="i-lucide-circle-alert" class="size-3 mr-1" />
               {{ actionableSummary.critical }} kritiska
@@ -180,6 +174,7 @@ function relativeTime(date?: string | null): string {
               v-else-if="actionableSummary.firing > 0"
               color="warning"
               variant="subtle"
+              size="xs"
             >
               <UIcon name="i-lucide-siren" class="size-3 mr-1" />
               {{ actionableSummary.firing }} firing
@@ -188,82 +183,99 @@ function relativeTime(date?: string | null): string {
               v-else-if="actionableSummary.pending > 0"
               color="info"
               variant="subtle"
+              size="xs"
             >
               <UIcon name="i-lucide-clock" class="size-3 mr-1" />
               {{ actionableSummary.pending }} pending
             </UBadge>
-            <UBadge v-else color="success" variant="subtle">
+            <UBadge
+              v-else
+              color="success"
+              variant="subtle"
+              size="xs"
+            >
               <UIcon name="i-lucide-check-circle" class="size-3 mr-1" />
               Inga aktiva
             </UBadge>
           </template>
 
           <UButton
+            to="/larm"
             variant="ghost"
-            size="sm"
+            size="xs"
+            square
+            color="neutral"
+            icon="i-lucide-arrow-up-right"
+            aria-label="Öppna larm"
+            title="Öppna larm"
+          />
+
+          <UButton
+            variant="ghost"
+            size="xs"
             square
             :loading="status === 'pending'"
             aria-label="Uppdatera larm"
             @click="refresh()"
           >
-            <UIcon name="i-lucide-refresh-cw" class="size-4" />
+            <UIcon name="i-lucide-refresh-cw" class="size-3.5" />
           </UButton>
         </div>
       </div>
     </template>
 
-    <div v-if="failureMessage" class="flex items-start gap-3 px-4 py-3">
-      <UIcon name="i-lucide-plug-zap" class="size-5 text-error shrink-0 mt-0.5" />
+    <div v-if="failureMessage" class="flex items-start gap-2 px-3 py-2 text-xs">
+      <UIcon name="i-lucide-plug-zap" class="size-4 text-error shrink-0 mt-0.5" />
       <div class="min-w-0">
-        <p class="text-sm font-medium">
+        <p class="font-medium">
           Kunde inte läsa larmen
         </p>
-        <p class="text-xs text-muted break-words mt-0.5">
+        <p class="text-muted break-words mt-0.5 leading-tight">
           {{ failureMessage }}
         </p>
       </div>
     </div>
 
-    <div v-else-if="isLoading" class="flex items-center justify-center py-4">
-      <UIcon name="i-lucide-loader-circle" class="size-5 text-muted animate-spin" />
+    <div v-else-if="isLoading" class="flex items-center justify-center py-3">
+      <UIcon name="i-lucide-loader-circle" class="size-4 text-muted animate-spin" />
     </div>
 
     <template v-else>
       <div
         v-if="partialErrors.length"
-        class="flex items-start gap-2 px-4 py-2 border-b border-default text-xs text-warning"
+        class="flex items-start gap-1.5 px-3 py-1 border-b border-default text-[11px] text-warning"
         :title="partialErrors.join(' · ')"
       >
-        <UIcon name="i-lucide-triangle-alert" class="size-3.5 shrink-0 mt-0.5" />
+        <UIcon name="i-lucide-triangle-alert" class="size-3 shrink-0 mt-0.5" />
         <span class="truncate">Vissa larmkällor kunde inte läsas</span>
       </div>
 
       <template v-if="actionableSummary.total > 0">
         <div class="grid grid-cols-4 divide-x divide-default border-b border-default">
-          <div v-for="stat in stats" :key="stat.label" class="px-2 py-1.5 text-center">
-            <p class="text-base font-semibold leading-none tabular-nums" :class="stat.tone">
+          <div v-for="stat in stats" :key="stat.label" class="px-2 py-1 text-center">
+            <p class="text-sm font-semibold leading-none tabular-nums" :class="stat.tone">
               {{ stat.value }}
             </p>
-            <p class="text-[11px] text-muted mt-1">
+            <p class="text-[10px] text-muted mt-0.5">
               {{ stat.label }}
             </p>
           </div>
         </div>
 
-        <div class="max-h-64 overflow-y-auto divide-y divide-default">
+        <div class="divide-y divide-default">
           <div
             v-for="alert in topAlerts"
             :key="alert.id"
-            class="flex items-start gap-2.5 px-4 py-2"
+            class="flex items-start gap-2 px-3 py-1.5"
           >
             <span
-              class="mt-1.5 size-2 rounded-full shrink-0"
+              class="mt-1 size-2 rounded-full shrink-0"
               :class="dotClass(alert.severity)"
               :title="severityTitle[alert.severity]"
             />
             <div class="min-w-0 flex-1">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <span class="text-sm font-medium text-highlighted truncate">
+              <div class="flex flex-wrap items-center gap-1">
+                <span class="text-xs font-medium text-highlighted truncate">
                   {{ alert.alertname }}
                 </span>
                 <UBadge
@@ -291,7 +303,7 @@ function relativeTime(date?: string | null): string {
                   inhiberad
                 </UBadge>
               </div>
-              <p class="text-xs text-muted truncate mt-0.5">
+              <p class="text-[11px] text-muted truncate leading-tight">
                 <template v-if="alert.summary">
                   {{ alert.summary }}
                 </template>
@@ -304,7 +316,7 @@ function relativeTime(date?: string | null): string {
               </p>
             </div>
             <div class="flex items-center gap-1 shrink-0 mt-0.5">
-              <span class="text-xs text-muted tabular-nums">
+              <span class="text-[11px] text-muted tabular-nums">
                 {{ relativeTime(alert.activeAt) }}
               </span>
               <UButton
@@ -324,36 +336,15 @@ function relativeTime(date?: string | null): string {
 
       <div
         v-else
-        class="flex items-center gap-2 px-4 py-2.5 text-sm text-muted"
+        class="flex items-center gap-1.5 px-3 py-2 text-xs text-muted"
       >
-        <UIcon name="i-lucide-circle-check" class="size-4 text-success shrink-0" />
+        <UIcon name="i-lucide-circle-check" class="size-3.5 text-success shrink-0" />
         <span>
           Inga åtgärdbara larm.
           <template v-if="hiddenNoneCount">
-            <span class="text-xs">({{ hiddenNoneCount }} Watchdog/Info dolda)</span>
+            <span class="text-[11px]">({{ hiddenNoneCount }} Watchdog/Info dolda)</span>
           </template>
         </span>
-      </div>
-    </template>
-
-    <template #footer>
-      <div class="flex items-center justify-between gap-2 text-xs text-muted">
-        <span v-if="summary" class="truncate">
-          {{ summary.silenced }} tystade · {{ summary.activeSilences }} tystnader
-          <template v-if="hiddenNoneCount">
-            · {{ hiddenNoneCount }} none dolda
-          </template>
-        </span>
-        <UButton
-          to="/larm"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          icon="i-lucide-arrow-up-right"
-          class="ml-auto shrink-0"
-        >
-          Öppna larm
-        </UButton>
       </div>
     </template>
   </UCard>

@@ -51,20 +51,17 @@ const usageColor = computed(() => {
 </script>
 
 <template>
-  <UCard :ui="{ header: 'px-4 py-2.5', body: 'p-0 sm:p-0', footer: 'px-4 py-2' }">
+  <UCard :ui="{ root: 'flex h-full min-h-0 flex-col', header: 'px-3 py-1.5', body: 'min-h-0 flex-1 overflow-y-auto p-0 sm:p-0' }">
     <template #header>
       <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2 min-w-0">
-          <UIcon name="i-lucide-hard-drive" class="size-5 text-primary shrink-0" />
-          <span class="font-medium truncate">Diskar</span>
-          <span v-if="health" class="text-xs text-muted shrink-0">
-            {{ health.longhornDisks }} Longhorn-diskar
-          </span>
+        <div class="flex items-center gap-1.5 min-w-0">
+          <UIcon name="i-lucide-hard-drive" class="size-4 text-primary shrink-0" />
+          <span class="text-sm font-medium truncate">Diskar</span>
         </div>
 
-        <div class="flex items-center gap-1.5 shrink-0">
+        <div class="flex items-center gap-1 shrink-0">
           <template v-if="isLoading">
-            <UBadge color="neutral" variant="subtle">
+            <UBadge color="neutral" variant="subtle" size="xs">
               <UIcon name="i-lucide-loader" class="size-3 mr-1 animate-spin" />
               Hämtar
             </UBadge>
@@ -74,65 +71,82 @@ const usageColor = computed(() => {
               v-if="issues.length"
               :color="badgeColor"
               variant="subtle"
+              size="xs"
             >
               <UIcon name="i-lucide-alert-triangle" class="size-3 mr-1" />
               {{ issues.length }} att åtgärda
             </UBadge>
-            <UBadge v-else color="success" variant="subtle">
+            <UBadge
+              v-else
+              color="success"
+              variant="subtle"
+              size="xs"
+            >
               <UIcon name="i-lucide-check-circle" class="size-3 mr-1" />
               OK
             </UBadge>
           </template>
 
           <UButton
+            to="/diskar"
             variant="ghost"
-            size="sm"
+            size="xs"
+            square
+            color="neutral"
+            icon="i-lucide-arrow-up-right"
+            aria-label="Öppna diskar"
+            title="Öppna diskar"
+          />
+
+          <UButton
+            variant="ghost"
+            size="xs"
             square
             :loading="isRefreshing"
             aria-label="Uppdatera diskstatus"
             @click="refreshStatus"
           >
-            <UIcon name="i-lucide-refresh-cw" class="size-4" />
+            <UIcon name="i-lucide-refresh-cw" class="size-3.5" />
           </UButton>
         </div>
       </div>
     </template>
 
-    <div v-if="failureMessage" class="flex items-start gap-3 px-4 py-3">
-      <UIcon name="i-lucide-plug-zap" class="size-5 text-error shrink-0 mt-0.5" />
+    <div v-if="failureMessage" class="flex items-start gap-2 px-3 py-2 text-xs">
+      <UIcon name="i-lucide-plug-zap" class="size-4 text-error shrink-0 mt-0.5" />
       <div class="min-w-0">
-        <p class="text-sm font-medium">
+        <p class="font-medium">
           Kunde inte läsa diskstatusen
         </p>
-        <p class="text-xs text-muted break-words mt-0.5">
+        <p class="text-muted break-words mt-0.5 leading-tight">
           {{ failureMessage }}
         </p>
       </div>
     </div>
 
-    <div v-else-if="isLoading" class="flex items-center justify-center py-4">
-      <UIcon name="i-lucide-loader" class="size-5 text-muted animate-spin" />
+    <div v-else-if="isLoading" class="flex items-center justify-center py-3">
+      <UIcon name="i-lucide-loader" class="size-4 text-muted animate-spin" />
     </div>
 
     <template v-else-if="health">
       <!-- Problem först: varningar, diskar utan sökväg och nästan fulla diskar. -->
       <div
         v-if="issues.length"
-        class="max-h-56 overflow-y-auto divide-y divide-default"
+        class="divide-y divide-default"
       >
         <div
           v-for="(issue, index) in issues"
           :key="`${issue.title}-${index}`"
-          class="flex items-start gap-2 px-4 py-1.5"
+          class="flex items-start gap-1.5 px-3 py-1"
         >
           <UIcon
             name="i-lucide-alert-triangle"
             :class="issue.tone === 'error' ? 'text-error' : 'text-warning'"
-            class="size-4 shrink-0 mt-0.5"
+            class="size-3.5 shrink-0 mt-0.5"
           />
           <div class="min-w-0">
-            <p class="text-sm leading-tight">{{ issue.title }}</p>
-            <p v-if="issue.detail" class="text-xs text-muted truncate" :title="issue.detail">
+            <p class="text-xs leading-tight">{{ issue.title }}</p>
+            <p v-if="issue.detail" class="text-[11px] text-muted truncate leading-tight" :title="issue.detail">
               {{ issue.detail }}
             </p>
           </div>
@@ -140,8 +154,8 @@ const usageColor = computed(() => {
       </div>
 
       <!-- Allt friskt: kapacitet och räknare i två kompakta rader. -->
-      <div v-else class="px-4 py-2.5 space-y-1.5 text-xs">
-        <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <div v-else class="px-3 py-1.5 space-y-1 text-[11px] leading-tight">
+        <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
           <span class="text-muted">
             <span class="font-mono text-default">{{ formatBytes(health.availableBytes) }}</span>
             fritt av
@@ -161,31 +175,17 @@ const usageColor = computed(() => {
 
       <div
         v-if="health.candidates"
-        class="flex items-start gap-1.5 border-t border-default px-4 py-2 text-xs text-muted"
+        class="flex items-start gap-1.5 border-t border-default px-3 py-1 text-[11px] text-muted leading-tight"
       >
-        <UIcon name="i-lucide-inbox" class="size-3.5 shrink-0 mt-0.5" />
+        <UIcon name="i-lucide-inbox" class="size-3 shrink-0 mt-0.5" />
         <span>
           {{ health.candidates }} oanvända diskkandidater att lägga till i Longhorn
         </span>
       </div>
     </template>
 
-    <div v-else class="px-4 py-4 text-center text-sm text-muted">
+    <div v-else class="px-3 py-3 text-center text-xs text-muted">
       Ingen diskdata.
     </div>
-
-    <template #footer>
-      <div class="flex items-center justify-end">
-        <UButton
-          to="/diskar"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          icon="i-lucide-arrow-up-right"
-        >
-          Öppna diskar
-        </UButton>
-      </div>
-    </template>
   </UCard>
 </template>

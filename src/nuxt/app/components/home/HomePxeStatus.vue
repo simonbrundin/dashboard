@@ -71,53 +71,45 @@ function colorFor(status: string) {
 </script>
 
 <template>
-  <UCard class="pxe-status-card" :ui="{ header: 'px-4 py-2.5', body: 'p-0 sm:p-0' }">
+  <UCard class="pxe-status-card" :ui="{ root: 'flex h-full min-h-0 flex-col', header: 'px-3 py-1.5', body: 'min-h-0 flex-1 overflow-y-auto p-0 sm:p-0' }">
     <template #header>
       <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2 min-w-0">
-          <UIcon name="i-lucide-server-cog" class="size-5 text-primary shrink-0" />
-          <span class="font-medium truncate">PXE-server</span>
-          <span v-if="status?.host" class="text-xs text-muted font-mono truncate">
-            {{ status.host }}
-          </span>
+        <div class="flex items-center gap-1.5 min-w-0">
+          <UIcon name="i-lucide-server-cog" class="size-4 text-primary shrink-0" />
+          <span class="text-sm font-medium truncate">PXE-server</span>
         </div>
 
-        <div class="flex items-center gap-1.5 shrink-0">
+        <div class="flex items-center gap-1 shrink-0">
           <template v-if="pending && !checks.length">
-            <UBadge color="neutral" variant="subtle">
+            <UBadge color="neutral" variant="subtle" size="xs">
               <UIcon name="i-lucide-loader" class="size-3 mr-1 animate-spin" />
               Loading...
             </UBadge>
           </template>
 
           <template v-else-if="failedChecks.length">
-            <UBadge color="error" variant="subtle">
+            <UBadge color="error" variant="subtle" size="xs">
               <UIcon name="i-lucide-x-circle" class="size-3 mr-1" />
               Nere
             </UBadge>
           </template>
 
           <template v-else>
-            <UBadge color="success" variant="subtle">
+            <UBadge color="success" variant="subtle" size="xs">
               <UIcon name="i-lucide-check-circle" class="size-3 mr-1" />
               Fungerar
             </UBadge>
           </template>
 
-          <UBadge color="neutral" variant="subtle">
-            <UIcon name="i-lucide-clock" class="size-3 mr-1" />
-            {{ timeSinceCheck }}
-          </UBadge>
-
           <UButton
             variant="ghost"
-            size="sm"
+            size="xs"
             square
             :loading="isRefreshing"
             aria-label="Uppdatera PXE-status"
             @click="refreshStatus"
           >
-            <UIcon name="i-lucide-refresh-cw" class="size-4" />
+            <UIcon name="i-lucide-refresh-cw" class="size-3.5" />
           </UButton>
         </div>
       </div>
@@ -127,35 +119,35 @@ function colorFor(status: string) {
       <!-- Bara avvikande kontroller behöver egna rader. -->
       <div
         v-if="failedChecks.length"
-        class="max-h-48 overflow-y-auto divide-y divide-default"
+        class="divide-y divide-default"
       >
         <div
           v-for="check in failedChecks"
           :key="check.label"
-          class="flex items-center justify-between gap-3 px-4 py-2"
+          class="flex items-center justify-between gap-2 px-3 py-1"
         >
-          <div class="flex items-center gap-2 min-w-0">
+          <div class="flex items-center gap-1.5 min-w-0">
             <UIcon
               :name="iconFor(check.status)"
               :class="colorFor(check.status)"
-              class="size-4 shrink-0"
+              class="size-3.5 shrink-0"
             />
-            <span class="text-sm truncate">{{ check.label }}</span>
-            <span v-if="check.detail" class="text-xs text-muted truncate">
+            <span class="text-xs truncate">{{ check.label }}</span>
+            <span v-if="check.detail" class="text-[11px] text-muted truncate">
               {{ check.detail }}
             </span>
           </div>
 
-          <div class="flex items-center gap-2 shrink-0">
+          <div class="flex items-center gap-1.5 shrink-0">
             <UBadge
               v-if="check.httpStatus"
               color="error"
               variant="subtle"
-              size="sm"
+              size="xs"
             >
               HTTP {{ check.httpStatus }}
             </UBadge>
-            <span class="text-xs text-muted font-mono w-16 text-right">
+            <span class="text-[11px] text-muted font-mono w-14 text-right">
               {{ check.latencyMs }} ms
             </span>
           </div>
@@ -165,33 +157,27 @@ function colorFor(status: string) {
       <!-- Alla HTTP-kontroller OK: en kompakt rad räcker. -->
       <div
         v-else
-        class="flex items-center gap-2 px-4 py-2.5 text-xs"
+        class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-3 py-1.5 text-[11px] leading-tight"
       >
-        <UIcon name="i-lucide-check-circle" class="size-4 text-success shrink-0" />
+        <UIcon name="i-lucide-check-circle" class="size-3.5 text-success shrink-0" />
         <span class="text-success">
           {{ okChecks.length }}/{{ checks.length }} kontroller OK
         </span>
         <span class="text-muted whitespace-nowrap">
           max {{ maxLatency }} ms
         </span>
+        <span v-if="status?.host" class="text-muted font-mono">
+          {{ status.host }}
+        </span>
+        <span class="text-muted whitespace-nowrap">
+          {{ timeSinceCheck }} sedan
+        </span>
       </div>
     </div>
 
-    <div v-else-if="!pending" class="flex items-center gap-2 px-4 py-3 text-sm text-muted">
-      <UIcon name="i-lucide-plug-zap" class="size-4 text-error shrink-0" />
+    <div v-else-if="!pending" class="flex items-center gap-1.5 px-3 py-2 text-xs text-muted">
+      <UIcon name="i-lucide-plug-zap" class="size-3.5 text-error shrink-0" />
       Kunde inte nå PXE-servern
     </div>
   </UCard>
 </template>
-
-<style scoped>
-.pxe-status-card :deep(.flex-1) {
-  flex: auto !important;
-  min-height: 0 !important;
-}
-
-.pxe-status-card > :deep(div) {
-  overflow: visible !important;
-  max-height: none !important;
-}
-</style>

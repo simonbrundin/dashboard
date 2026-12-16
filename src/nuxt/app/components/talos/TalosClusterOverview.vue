@@ -60,17 +60,17 @@ const memoryUsage = computed(() => {
 </script>
 
 <template>
-  <UCard :ui="{ header: 'px-4 py-2.5', body: 'p-0 sm:p-0', footer: 'px-4 py-2' }">
+  <UCard :ui="{ root: 'flex h-full min-h-0 flex-col', header: 'px-3 py-1.5', body: 'min-h-0 flex-1 overflow-y-auto p-0 sm:p-0' }">
     <template #header>
       <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2 min-w-0">
-          <UIcon name="i-lucide-server" class="size-5 text-primary shrink-0" />
-          <span class="font-medium truncate">Talos-klustret</span>
+        <div class="flex items-center gap-1.5 min-w-0">
+          <UIcon name="i-lucide-server" class="size-4 text-primary shrink-0" />
+          <span class="text-sm font-medium truncate">Talos-klustret</span>
           <UBadge
             v-if="stats.totalNodes > 0"
             :color="stats.offlineNodes > 0 ? 'warning' : 'success'"
             variant="subtle"
-            size="sm"
+            size="xs"
           >
             <UIcon
               :name="stats.offlineNodes > 0 ? 'i-lucide-alert-triangle' : 'i-lucide-check-circle'"
@@ -79,84 +79,84 @@ const memoryUsage = computed(() => {
             {{ stats.onlineNodes }}/{{ stats.totalNodes }} online
           </UBadge>
         </div>
-        <UButton
-          variant="ghost"
-          size="sm"
-          square
-          :loading="pending"
-          aria-label="Uppdatera Talos-klustret"
-          @click="refresh()"
-        >
-          <UIcon name="i-lucide-refresh-cw" class="size-4" />
-        </UButton>
+        <div class="flex items-center gap-1 shrink-0">
+          <UButton
+            to="/talos/cluster"
+            variant="ghost"
+            size="xs"
+            square
+            color="neutral"
+            icon="i-lucide-arrow-up-right"
+            aria-label="Visa kluster"
+            title="Visa kluster"
+          />
+          <UButton
+            variant="ghost"
+            size="xs"
+            square
+            :loading="pending"
+            aria-label="Uppdatera Talos-klustret"
+            @click="refresh()"
+          >
+            <UIcon name="i-lucide-refresh-cw" class="size-3.5" />
+          </UButton>
+        </div>
       </div>
     </template>
 
-    <div v-if="pending && !nodes.length" class="flex items-center justify-center py-4">
-      <UIcon name="i-lucide-loader" class="size-5 animate-spin text-muted" />
+    <div v-if="pending && !nodes.length" class="flex items-center justify-center py-3">
+      <UIcon name="i-lucide-loader" class="size-4 animate-spin text-muted" />
     </div>
 
-    <div v-else class="px-4 py-2.5 space-y-2">
+    <div v-else class="px-3 py-1.5 space-y-1 text-[11px] leading-tight">
       <!-- Avvikelser först: offline-noder och ohälsosam etcd. -->
       <div
         v-if="offlineNodes.length"
-        class="flex items-start gap-1.5 text-xs text-error"
+        class="flex items-start gap-1.5 text-error"
       >
-        <UIcon name="i-lucide-alert-triangle" class="size-3.5 shrink-0 mt-0.5" />
+        <UIcon name="i-lucide-alert-triangle" class="size-3 shrink-0 mt-0.5" />
         <span>
           Offline: {{ offlineNodes.map(node => node.hostname).join(', ') }}
         </span>
       </div>
       <div
         v-if="etcdProblems.length"
-        class="flex items-start gap-1.5 text-xs text-warning"
+        class="flex items-start gap-1.5 text-warning"
       >
-        <UIcon name="i-lucide-alert-triangle" class="size-3.5 shrink-0 mt-0.5" />
+        <UIcon name="i-lucide-alert-triangle" class="size-3 shrink-0 mt-0.5" />
         <span>
           Etcd ohälsosam: {{ etcdProblems.map(node => node.hostname).join(', ') }}
         </span>
       </div>
 
-      <dl class="grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-3">
-        <div class="flex items-center justify-between gap-2">
-          <dt class="text-muted">Noder</dt>
-          <dd class="font-semibold tabular-nums">{{ stats.onlineNodes }}/{{ stats.totalNodes }}</dd>
-        </div>
-        <div class="flex items-center justify-between gap-2">
-          <dt class="text-muted">Control planes</dt>
-          <dd class="font-semibold tabular-nums">{{ stats.onlineControlPlanes }}/{{ stats.controlPlanes }}</dd>
-        </div>
-        <div class="flex items-center justify-between gap-2">
-          <dt class="text-muted">Workers</dt>
-          <dd class="font-semibold tabular-nums">{{ stats.onlineWorkers }}/{{ stats.workers }}</dd>
-        </div>
-        <div class="flex items-center justify-between gap-2">
-          <dt class="flex items-center gap-1 text-muted">
-            <UIcon name="i-lucide-cpu" class="size-3" />
-            CPU
-          </dt>
-          <dd class="font-semibold tabular-nums">{{ stats.totalCpu }} kärnor</dd>
-        </div>
-        <div class="flex items-center justify-between gap-2">
-          <dt class="flex items-center gap-1 text-muted">
-            <UIcon name="i-lucide-memory-stick" class="size-3" />
-            Minne
-          </dt>
-          <dd class="font-semibold tabular-nums">
-            {{ stats.totalMemory.toFixed(1) }} GB
-          </dd>
-        </div>
-      </dl>
+      <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+        <span class="text-muted">
+          Noder <span class="font-semibold text-default tabular-nums">{{ stats.onlineNodes }}/{{ stats.totalNodes }}</span>
+        </span>
+        <span class="text-muted">
+          CP <span class="font-semibold text-default tabular-nums">{{ stats.onlineControlPlanes }}/{{ stats.controlPlanes }}</span>
+        </span>
+        <span class="text-muted">
+          Workers <span class="font-semibold text-default tabular-nums">{{ stats.onlineWorkers }}/{{ stats.workers }}</span>
+        </span>
+        <span class="flex items-center gap-0.5 text-muted">
+          <UIcon name="i-lucide-cpu" class="size-3" />
+          <span class="font-semibold text-default tabular-nums">{{ stats.totalCpu }}</span> kärnor
+        </span>
+      </div>
 
       <!-- Memory usage -->
-      <div class="space-y-1">
-        <div class="flex items-center justify-between text-xs">
-          <span class="text-muted">Minnesanvändning</span>
+      <div class="space-y-0.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="flex items-center gap-0.5 text-muted">
+            <UIcon name="i-lucide-memory-stick" class="size-3" />
+            Minne
+          </span>
           <span class="tabular-nums">
             <span :class="memoryUsage > 80 ? 'text-error' : memoryUsage > 60 ? 'text-warning' : ''">
               {{ memoryUsage }}%
             </span>
-            ({{ stats.totalMemoryUsed.toFixed(1) }} GB)
+            ({{ stats.totalMemoryUsed.toFixed(1) }}/{{ stats.totalMemory.toFixed(1) }} GB)
           </span>
         </div>
         <UProgress
@@ -167,16 +167,5 @@ const memoryUsage = computed(() => {
         />
       </div>
     </div>
-
-    <template #footer>
-      <div class="flex justify-end">
-        <UButton to="/talos/cluster" variant="ghost" size="xs">
-          Visa kluster
-          <template #trailing>
-            <UIcon name="i-lucide-arrow-right" class="size-3.5" />
-          </template>
-        </UButton>
-      </div>
-    </template>
   </UCard>
 </template>

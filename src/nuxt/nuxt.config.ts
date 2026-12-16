@@ -27,7 +27,6 @@ export default defineNuxtConfig({
 
   runtimeConfig: {
     // Server-only keys
-    minimaxApiKey: "",
     uptimeKumaUrl: "",
     uptimeKumaApiKey: "",
     githubUsername: "",

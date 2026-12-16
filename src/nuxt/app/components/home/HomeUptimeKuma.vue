@@ -65,20 +65,17 @@ function badgeColor(status: UptimeKumaStatus) {
 </script>
 
 <template>
-  <UCard :ui="{ header: 'px-4 py-2.5', body: 'p-0 sm:p-0', footer: 'px-4 py-2' }">
+  <UCard :ui="{ root: 'flex h-full min-h-0 flex-col', header: 'px-3 py-1.5', body: 'min-h-0 flex-1 overflow-y-auto p-0 sm:p-0' }">
     <template #header>
       <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2 min-w-0">
-          <UIcon name="i-lucide-activity" class="size-5 text-primary shrink-0" />
-          <span class="font-medium truncate">System Status</span>
-          <span v-if="summary" class="text-xs text-muted shrink-0">
-            {{ summary.total }} monitorer
-          </span>
+        <div class="flex items-center gap-1.5 min-w-0">
+          <UIcon name="i-lucide-activity" class="size-4 text-primary shrink-0" />
+          <span class="text-sm font-medium truncate">System Status</span>
         </div>
 
-        <div class="flex items-center gap-1.5 shrink-0">
+        <div class="flex items-center gap-1 shrink-0">
           <template v-if="isLoading">
-            <UBadge color="neutral" variant="subtle">
+            <UBadge color="neutral" variant="subtle" size="xs">
               <UIcon name="i-lucide-loader" class="size-3 mr-1 animate-spin" />
               Hämtar
             </UBadge>
@@ -89,6 +86,7 @@ function badgeColor(status: UptimeKumaStatus) {
               v-if="allHealthy"
               color="success"
               variant="subtle"
+              size="xs"
             >
               <UIcon name="i-lucide-check-circle" class="size-3 mr-1" />
               {{ summary.up }}/{{ summary.total }} uppe
@@ -97,6 +95,7 @@ function badgeColor(status: UptimeKumaStatus) {
               v-else
               :color="problemColor"
               variant="subtle"
+              size="xs"
             >
               <UIcon name="i-lucide-alert-triangle" class="size-3 mr-1" />
               {{ problems.length }} att titta på
@@ -104,49 +103,60 @@ function badgeColor(status: UptimeKumaStatus) {
           </template>
 
           <UButton
+            to="/larm"
             variant="ghost"
-            size="sm"
+            size="xs"
+            square
+            color="neutral"
+            icon="i-lucide-arrow-up-right"
+            aria-label="Öppna monitorer"
+            title="Öppna monitorer"
+          />
+
+          <UButton
+            variant="ghost"
+            size="xs"
             square
             :loading="status === 'pending'"
             aria-label="Uppdatera systemstatus"
             @click="refresh()"
           >
-            <UIcon name="i-lucide-refresh-cw" class="size-4" />
+            <UIcon name="i-lucide-refresh-cw" class="size-3.5" />
           </UButton>
         </div>
       </div>
     </template>
 
     <!-- Inget mättes: visa varför i stället för en falskt grön status. -->
-    <div v-if="failureMessage" class="flex items-start gap-3 px-4 py-3">
-      <UIcon name="i-lucide-plug-zap" class="size-5 text-error shrink-0 mt-0.5" />
+    <div v-if="failureMessage" class="flex items-start gap-2 px-3 py-2 text-xs">
+      <UIcon name="i-lucide-plug-zap" class="size-4 text-error shrink-0 mt-0.5" />
       <div class="min-w-0">
-        <p class="text-sm font-medium">
+        <p class="font-medium">
           Ingen kontakt med Uptime Kuma
         </p>
-        <p class="text-xs text-muted break-words mt-0.5">
+        <p class="text-muted break-words mt-0.5 leading-tight">
           {{ failureMessage }}
         </p>
       </div>
     </div>
 
-    <div v-else-if="isLoading" class="flex items-center justify-center py-4">
-      <UIcon name="i-lucide-loader" class="size-5 text-muted animate-spin" />
+    <div v-else-if="isLoading" class="flex items-center justify-center py-3">
+      <UIcon name="i-lucide-loader" class="size-4 text-muted animate-spin" />
     </div>
 
     <!-- Problem först: bara det som avviker behöver plats ovanför vikningen. -->
     <div
       v-else-if="problems.length"
-      class="max-h-60 overflow-y-auto divide-y divide-default"
+      class="divide-y divide-default"
     >
       <div
         v-for="monitor in problems"
         :key="monitor.id"
-        class="flex items-center justify-between gap-2 px-4 py-1.5"
+        class="flex items-center justify-between gap-2 px-3 py-1"
       >
-        <div class="flex items-center gap-2 min-w-0">
+        <div class="flex items-center gap-1.5 min-w-0">
           <span class="size-2 rounded-full shrink-0" :class="dotClass(monitor.status)" />
-          <span class="text-sm truncate" :title="monitor.url || monitor.name">
+          <span class="text-xs truncate" :title="monitor.url || monitor.name">
             {{ monitor.name }}
           </span>
         </div>
@@ -154,7 +164,7 @@ function badgeColor(status: UptimeKumaStatus) {
         <div class="flex items-center gap-1.5 shrink-0">
           <span
             v-if="monitor.uptime1d !== null"
-            class="text-xs text-muted font-mono tabular-nums"
+            class="text-[11px] text-muted font-mono tabular-nums"
             title="Upptid senaste dygnet"
           >
             {{ formatUptime(monitor.uptime1d) }}
@@ -162,7 +172,7 @@ function badgeColor(status: UptimeKumaStatus) {
 
           <span
             v-if="monitor.responseTime !== null"
-            class="text-xs text-muted font-mono tabular-nums w-14 text-right"
+            class="text-[11px] text-muted font-mono tabular-nums w-12 text-right"
             title="Svarstid"
           >
             {{ formatResponseTime(monitor.responseTime) }}
@@ -172,14 +182,14 @@ function badgeColor(status: UptimeKumaStatus) {
             v-if="monitor.certDaysRemaining !== null && monitor.certDaysRemaining < CERT_WARNING_DAYS"
             color="warning"
             variant="subtle"
-            size="sm"
+            size="xs"
             title="Dagar kvar på TLS-certifikatet"
           >
             <UIcon name="i-lucide-lock" class="size-3 mr-1" />
             {{ formatCertDays(monitor.certDaysRemaining) }}
           </UBadge>
 
-          <UBadge :color="badgeColor(monitor.status)" variant="subtle" size="sm">
+          <UBadge :color="badgeColor(monitor.status)" variant="subtle" size="xs">
             {{ statusLabel(monitor.status) }}
           </UBadge>
         </div>
@@ -189,18 +199,18 @@ function badgeColor(status: UptimeKumaStatus) {
     <!-- Allt friskt: håll kortet litet men visa ändå sämsta upptid, långsammaste svar och cert. -->
     <div
       v-else-if="monitors.length"
-      class="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-xs"
+      class="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-1.5 text-[11px] leading-tight"
     >
-      <span class="inline-flex items-center gap-1.5 text-success">
-        <UIcon name="i-lucide-check-circle" class="size-4 shrink-0" />
-        Alla {{ monitors.length }} monitorer uppe
+      <span class="inline-flex items-center gap-1 text-success">
+        <UIcon name="i-lucide-check-circle" class="size-3.5 shrink-0" />
+        {{ monitors.length }}/{{ monitors.length }} uppe
       </span>
       <span
         v-if="extremes.lowestUptime"
         class="text-muted whitespace-nowrap"
         :title="`Sämst upptid senaste dygnet: ${extremes.lowestUptime.name}`"
       >
-        Sämst upptid
+        Upptid
         <span class="font-mono text-default">{{ formatUptime(extremes.lowestUptime.value) }}</span>
         {{ extremes.lowestUptime.name }}
       </span>
@@ -209,7 +219,7 @@ function badgeColor(status: UptimeKumaStatus) {
         class="text-muted whitespace-nowrap"
         :title="`Långsammaste svaret: ${extremes.slowest.name}`"
       >
-        Långsammast
+        Svar
         <span class="font-mono text-default">{{ formatResponseTime(extremes.slowest.value) }}</span>
         {{ extremes.slowest.name }}
       </span>
@@ -224,22 +234,8 @@ function badgeColor(status: UptimeKumaStatus) {
       </span>
     </div>
 
-    <div v-else class="px-4 py-4 text-center text-sm text-muted">
+    <div v-else class="px-3 py-3 text-center text-xs text-muted">
       Inga monitorer i Uptime Kuma.
     </div>
-
-    <template #footer>
-      <div class="flex items-center justify-end">
-        <UButton
-          to="/larm"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          icon="i-lucide-arrow-up-right"
-        >
-          Öppna monitorer
-        </UButton>
-      </div>
-    </template>
   </UCard>
 </template>

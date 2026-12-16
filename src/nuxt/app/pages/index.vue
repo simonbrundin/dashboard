@@ -8,11 +8,10 @@ import {
   HomeFluxStatus,
   HomeOpenPrs,
   HomePxeStatus,
-  HomeTokenUsage,
   HomeUptimeKuma,
   TalosClusterOverview
 } from '#components'
-import { moveWidget, normalizeWidgetOrder } from '~/utils/widgetOrder'
+import { moveWidget, normalizeWidgetOrder, splitWidgetColumns } from '~/utils/widgetOrder'
 
 interface HomeWidget {
   id: string
@@ -82,12 +81,6 @@ const WIDGETS: HomeWidget[] = [
     title: 'Talos-klustret',
     component: TalosClusterOverview,
     clientOnly: true
-  },
-  {
-    id: 'tokens',
-    title: 'Token-användning',
-    component: HomeTokenUsage,
-    clientOnly: true
   }
 ]
 
@@ -110,6 +103,17 @@ const widgets = computed(() =>
   normalizeWidgetOrder(savedOrder.value, WIDGET_IDS)
     .map(id => WIDGET_BY_ID.get(id))
     .filter((widget): widget is HomeWidget => widget !== undefined)
+)
+
+/**
+ * Antalet kolumner på breda skärmar. Korten delas så jämnt som möjligt och
+ * varje kolumn fyller den höjd dashboardens body ger - då syns alla widgets
+ * utan att sidan behöver scrolla. På smala skärmar blir kolumnerna
+ * display: contents och korten staplas i ordning med naturlig höjd.
+ */
+const WIDGET_COLUMNS = 3
+const widgetColumns = computed(() =>
+  splitWidgetColumns(widgets.value, WIDGET_COLUMNS)
 )
 
 /**
@@ -204,7 +208,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     </template>
 
     <template #body>
-      <div class="flex flex-col gap-4">
+      <div class="flex min-h-0 flex-1 flex-col gap-4">
         <div
           v-if="editing"
           class="flex items-center gap-2 text-sm text-muted"
@@ -214,32 +218,38 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         </div>
         <div class="home-content">
           <div
-            v-for="widget in widgets"
-            :key="widget.id"
-            class="widget"
-            :class="{
-              'widget--editing': editing,
-              'widget--dragging': editing && draggedId === widget.id,
-              'widget--drop-target': editing && dropTargetId === widget.id
-            }"
-            :draggable="editing ? 'true' : 'false'"
-            @dragstart="startDrag($event, widget.id)"
-            @dragend="resetDrag"
-            @dragover.prevent="dragOver(widget.id)"
-            @dragleave="dragLeave($event, widget.id)"
-            @drop.prevent="drop(widget.id)"
+            v-for="(column, columnIndex) in widgetColumns"
+            :key="columnIndex"
+            class="home-column"
           >
-            <span
-              class="widget-handle"
-              :title="`Dra för att flytta ${widget.title}`"
+            <div
+              v-for="widget in column"
+              :key="widget.id"
+              class="widget"
+              :class="{
+                'widget--editing': editing,
+                'widget--dragging': editing && draggedId === widget.id,
+                'widget--drop-target': editing && dropTargetId === widget.id
+              }"
+              :draggable="editing ? 'true' : 'false'"
+              @dragstart="startDrag($event, widget.id)"
+              @dragend="resetDrag"
+              @dragover.prevent="dragOver(widget.id)"
+              @dragleave="dragLeave($event, widget.id)"
+              @drop.prevent="drop(widget.id)"
             >
-              <UIcon name="i-lucide-grip-horizontal" class="size-4" />
-            </span>
-            <div class="widget-content">
-              <ClientOnly v-if="widget.clientOnly">
-                <component :is="widget.component" />
-              </ClientOnly>
-              <component :is="widget.component" v-else />
+              <span
+                class="widget-handle"
+                :title="`Dra för att flytta ${widget.title}`"
+              >
+                <UIcon name="i-lucide-grip-horizontal" class="size-4" />
+              </span>
+              <div class="widget-content">
+                <ClientOnly v-if="widget.clientOnly">
+                  <component :is="widget.component" />
+                </ClientOnly>
+                <component :is="widget.component" v-else />
+              </div>
             </div>
           </div>
         </div>
@@ -250,33 +260,54 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
 <style scoped>
 .home-content {
-  columns: 1;
-  column-gap: 1rem;
-  overflow: visible !important;
+  display: flex;
+  flex: 1 1 0;
+  gap: 0.75rem;
+  min-height: 0;
+  min-width: 0;
 }
 
-@media (min-width: 1024px) {
-  .home-content {
-    columns: 2;
-  }
-}
-
-@media (min-width: 1280px) {
-  .home-content {
-    columns: 3;
-  }
-}
-
-.home-content > * {
-  overflow: visible !important;
-  max-height: none !important;
+.home-column {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-height: 0;
+  min-width: 0;
 }
 
 .home-content .widget {
-  break-inside: avoid;
-  margin-bottom: 1rem;
-  overflow: visible !important;
-  max-height: none !important;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+}
+
+.widget-content {
+  height: 100%;
+  min-height: 0;
+}
+
+/*
+ * Smala skärmar: kolumnerna blir display: contents så korten staplas i
+ * listordning och får sin naturliga höjd (sidan får scrolla).
+ */
+@media (max-width: 1099px) {
+  .home-content {
+    flex: none;
+    flex-direction: column;
+  }
+
+  .home-column {
+    display: contents;
+  }
+
+  .home-content .widget {
+    flex: none;
+  }
+
+  .widget-content {
+    height: auto;
+  }
 }
 
 .widget {

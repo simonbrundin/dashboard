@@ -82,7 +82,7 @@ och dekrypteras av Flux (`sops-age`). Värdena finns i 1Password.
 
 | Secret | Innehåll (namn) |
 |---|---|
-| `dashboard-auth` | `DATABASE_URL`, `NUXT_MINIMAX_API_KEY`, `NUXT_ARTIFICIAL_ANALYSIS_API_KEY` |
+| `dashboard-auth` | `DATABASE_URL`, `NUXT_ARTIFICIAL_ANALYSIS_API_KEY` |
 | `dashboard-github` | `NUXT_GITHUB_USERNAME`, `NUXT_GITHUB_TOKEN` |
 | `dashboard-uptime-kuma` | `NUXT_UPTIME_KUMA_URL`, `NUXT_UPTIME_KUMA_API_KEY` |
 | `dashboard-oidc-secret` | `client-id`, `client-secret` för Zitadel-klienten |

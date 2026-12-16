@@ -51,7 +51,6 @@ else
             --namespace "$NAMESPACE" \
             --from-literal=NUXT_GITHUB_TOKEN="$token" \
             --from-literal=NUXT_GITHUB_USERNAME="$username" \
-            --from-literal=NUXT_MINIMAX_API_KEY="$(read_env NUXT_MINIMAX_API_KEY)" \
             --from-literal=NUXT_ARTIFICIAL_ANALYSIS_API_KEY="$(read_env NUXT_ARTIFICIAL_ANALYSIS_API_KEY)" \
             --dry-run=client -o yaml | kubectl "${context_args[@]}" apply -f - >/dev/null
 

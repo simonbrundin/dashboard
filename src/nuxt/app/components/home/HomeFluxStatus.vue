@@ -111,101 +111,101 @@ onUnmounted(() => {
 <template>
   <UCard
     class="flux-status-card"
-    :ui="{ header: 'px-4 py-2.5', body: 'p-0 sm:p-0', footer: 'px-4 py-2' }"
+    :ui="{ root: 'flex h-full min-h-0 flex-col', header: 'px-3 py-1.5', body: 'min-h-0 flex-1 overflow-y-auto p-0 sm:p-0' }"
   >
     <template #header>
       <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2 min-w-0">
-          <UIcon name="i-lucide-git-fork" class="size-5 text-primary shrink-0" />
-          <span class="font-medium truncate">Flux GitOps</span>
+        <div class="flex items-center gap-1.5 min-w-0">
+          <UIcon name="i-lucide-git-fork" class="size-4 text-primary shrink-0" />
+          <span class="text-sm font-medium truncate">Flux GitOps</span>
         </div>
 
-        <div class="flex items-center gap-1.5 shrink-0">
+        <div class="flex items-center gap-1 shrink-0">
           <template v-if="isLoading">
-            <UBadge color="neutral" variant="subtle">
+            <UBadge color="neutral" variant="subtle" size="xs">
               <UIcon name="i-lucide-loader" class="size-3 mr-1 animate-spin" />
               Loading...
             </UBadge>
           </template>
 
           <template v-else-if="isMockData">
-            <UBadge color="warning" variant="subtle">
+            <UBadge color="warning" variant="subtle" size="xs">
               <UIcon name="i-lucide-database" class="size-3 mr-1" />
               Demo data
             </UBadge>
           </template>
 
           <template v-else-if="allHealthy">
-            <UBadge color="success" variant="subtle">
+            <UBadge color="success" variant="subtle" size="xs">
               <UIcon name="i-lucide-check-circle" class="size-3 mr-1" />
               All synced
             </UBadge>
           </template>
 
           <template v-else-if="hasErrors">
-            <UBadge color="error" variant="subtle">
+            <UBadge color="error" variant="subtle" size="xs">
               <UIcon name="i-lucide-alert-circle" class="size-3 mr-1" />
               {{ issues.length }} issue{{ issues.length === 1 ? '' : 's' }}
             </UBadge>
           </template>
 
           <template v-else-if="hasIssues">
-            <UBadge color="info" variant="subtle">
+            <UBadge color="info" variant="subtle" size="xs">
               <UIcon name="i-lucide-loader" class="size-3 mr-1 animate-spin" />
               {{ issues.length }} progressing
             </UBadge>
           </template>
 
-          <UBadge color="neutral" variant="subtle">
+          <UBadge color="neutral" variant="subtle" size="xs">
             <UIcon name="i-lucide-clock" class="size-3 mr-1" />
             {{ timeSinceLastFetch }}
           </UBadge>
 
           <UButton
             variant="ghost"
-            size="sm"
+            size="xs"
             square
             :loading="isRefreshing"
             aria-label="Uppdatera Flux-status"
             @click="refreshStatus"
           >
-            <UIcon name="i-lucide-refresh-cw" class="size-4" />
+            <UIcon name="i-lucide-refresh-cw" class="size-3.5" />
           </UButton>
         </div>
       </div>
     </template>
 
     <!-- Demo-läge: kubectl-anropet i API:t misslyckades. -->
-    <div v-if="isMockData" class="flex items-start gap-2 px-4 py-2.5 text-xs text-warning">
+    <div v-if="isMockData" class="flex items-start gap-1.5 px-3 py-2 text-xs text-warning">
       <UIcon name="i-lucide-triangle-alert" class="size-3.5 shrink-0 mt-0.5" />
       <span>Flux-statusen är demo-data - kubectl-anropet i API:t misslyckades.</span>
     </div>
 
     <!-- Issues List -->
-    <div v-else-if="hasIssues" class="max-h-72 overflow-y-auto divide-y divide-default">
+    <div v-else-if="hasIssues" class="divide-y divide-default">
       <div
         v-for="(issue, index) in issues"
         :key="`${issue.kind}-${issue.name}-${issue.namespace}-${index}`"
         :class="issue.status === 'NotReady' ? 'bg-error/5' : 'bg-info/5'"
       >
-        <div class="flex items-start justify-between gap-2 px-4 py-2">
-          <div class="flex items-start gap-2 min-w-0">
+        <div class="flex items-start justify-between gap-2 px-3 py-1.5">
+          <div class="flex items-start gap-1.5 min-w-0">
             <UIcon
               :name="issue.status === 'NotReady' ? 'i-lucide-alert-triangle' : 'i-lucide-loader-circle'"
               :class="issue.status === 'NotReady' ? 'text-error' : 'text-info animate-spin'"
-              class="size-4 mt-0.5 shrink-0"
+              class="size-3.5 mt-0.5 shrink-0"
             />
             <div class="min-w-0">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <span class="font-mono text-sm font-medium truncate">{{ issue.name }}</span>
+              <div class="flex flex-wrap items-center gap-1">
+                <span class="font-mono text-xs font-medium truncate">{{ issue.name }}</span>
                 <UBadge color="neutral" variant="subtle" size="xs">
                   {{ issue.kind }}
                 </UBadge>
-                <span class="text-xs text-muted">{{ issue.namespace }}</span>
+                <span class="text-[11px] text-muted">{{ issue.namespace }}</span>
               </div>
               <p
                 v-if="issue.message"
-                class="text-xs mt-0.5 break-words"
+                class="text-[11px] mt-0.5 break-words leading-tight"
                 :class="issue.status === 'NotReady' ? 'text-error' : 'text-info'"
               >
                 {{ issue.message }}
@@ -215,7 +215,7 @@ onUnmounted(() => {
           <UBadge
             :color="issue.status === 'NotReady' ? 'error' : 'info'"
             variant="subtle"
-            size="sm"
+            size="xs"
             class="shrink-0"
           >
             {{ issue.status }}
@@ -227,10 +227,10 @@ onUnmounted(() => {
     <!-- Allt friskt: visa bara räknarna, inte en stor tom yta. -->
     <div
       v-else-if="!isLoading && groups.length"
-      class="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-xs"
+      class="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-1.5 text-[11px] leading-tight"
     >
-      <span class="inline-flex items-center gap-1.5 text-success">
-        <UIcon name="i-lucide-check-circle" class="size-4 shrink-0" />
+      <span class="inline-flex items-center gap-1 text-success">
+        <UIcon name="i-lucide-check-circle" class="size-3.5 shrink-0" />
         Alla resurser redo
       </span>
       <span
@@ -245,15 +245,3 @@ onUnmounted(() => {
 
   </UCard>
 </template>
-
-<style scoped>
-.flux-status-card :deep(.flex-1) {
-  flex: auto !important;
-  min-height: 0 !important;
-}
-
-.flux-status-card > :deep(div) {
-  overflow: visible !important;
-  max-height: none !important;
-}
-</style>
