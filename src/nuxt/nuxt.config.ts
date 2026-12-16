@@ -48,6 +48,10 @@ export default defineNuxtConfig({
     "/api/**": {
       cors: true,
     },
+    // Metodiksidan bor numera i docs/models-methodology.md
+    "/models-methodology": {
+      redirect: "/docs/dashboard/models-methodology",
+    },
   },
 
   compatibilityDate: "2026-06-30",

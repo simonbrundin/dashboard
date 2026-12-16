@@ -120,7 +120,7 @@ useSeoMeta({
             Synka modeller ({{ totalInDb }})
           </UButton>
           <UButton
-            to="/models-methodology"
+            to="/docs/dashboard/models-methodology"
             variant="ghost"
             size="sm"
             icon="i-lucide-calculator"

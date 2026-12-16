@@ -153,12 +153,6 @@ const baseLinks: NavigationMenuItem[] = [
     onSelect: close
   },
   {
-    label: 'Model Methodology',
-    icon: 'i-lucide-calculator',
-    to: '/models-methodology',
-    onSelect: close
-  },
-  {
     label: 'Dokumentation',
     type: 'label'
   },
