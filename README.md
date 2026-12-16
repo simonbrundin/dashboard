@@ -106,6 +106,7 @@ Metadata kan överstyras per tjänst med annotationer (eller labels) under
 | `lifecycle` | `production`, `experimental` eller `deprecated` | `production` (arkiverat repo blir `deprecated`) |
 | `type` | `service`, `website`, `library`, `tool`, `platform`, `other` | `service` / `platform` |
 | `tier` | Kritikalitet: lägre siffra = viktigare tjänst (1 = kritisk, 2 = viktig, 3+ = stödjande). Se `docs/scorecard.md` | – |
+| `slo` | SLO-mål i procent (t.ex. `99.9` eller `99,9%`), vinner över tier-målet | Mål från `tier` (1 = 99 %, 2 = 98,5 %, 3+ = 98 %) |
 | `icon` | Ikon för tjänsten: Lucide-namn (`rocket`), `i-lucide-rocket` eller valfritt Iconify-namn som `material-symbols:rocket`/`mdi:home` | Sparad override från UI:t, annars typbaserad standardikon |
 | `tags` | Kommaseparerade taggar (läggs till repots topics) | Repots topics |
 | `depends-on` | Kommaseparerade komponentnamn | Flux `dependsOn` + CNPG-kluster |
@@ -133,12 +134,17 @@ Katalogen har fördjupade vyer under `/katalog/...` - de flesta läser samma
 live-data från `/api/catalog`:
 
 - `/katalog/<id>` - tjänstedetalj med metadata, beroenden, reverse-beroenden,
-  länkar, workloads och Flux reconcile-historik (`status.history`).
+  länkar, workloads, tillförlitlighet (SLO) och Flux reconcile-historik
+  (`status.history`).
 - `/katalog/graf` - beroendegraf (Mermaid) över tjänster, databaser och
   externa komponenter. Flux `dependsOn` (deploy-ordning, t.ex. `bootstrap`)
   filtreras bort; grafen visar bara manuella `depends-on` och CNPG-databaser.
 - `/katalog/scorecard` - sju IDP-krav per tjänst: ägare, beskrivning, tier,
   dokumentation, runbook, git-repo och frisk-status.
+- `/katalog/slo` - tillförlitlighet och felbudget per tjänst: Uptime Kumas
+  upptid över 30 dagar (även 1 d) matchas mot katalogen på värdnamn, mål per
+  tier eller `slo`-annotation, felbudget i minuter/procent, certifikatdagar
+  och tjänster med URL som saknar monitor.
 - `/katalog/agare` - ägarskapsvy grupperad per owner, med täckning för docs
   och runbooks.
 - `/katalog/runbooks` - alla runbook- och docs-länkar samt tjänster som
@@ -149,6 +155,20 @@ live-data från `/api/catalog`:
 - `/katalog/policy` - Kyvernos PolicyReports via `/api/policies`. I prod
   krävs läsrätt på `policyreports.wgpolicyk8s.io` i
   `environments/base/cluster-role.yaml`.
+
+### Tillförlitlighet (SLO)
+
+Sidan `/katalog/slo` (Katalog -> Tillförlitlighet) räknar felbudget per tjänst
+från Uptime Kumas `monitor_uptime_ratio` över 30 dagar. Målet kommer från
+tjänstens `tier` (1 = 99 %, 2 = 98,5 %, 3+ = 98 %) eller annotationen
+`idp.simonbrundin.com/slo`. Felbudgeten är (100 - mål) % av 30 dagar: 99 % =
+432 minuter tillåten nedtid, 98,5 % = 648 min och 98 % = 864 min. Under 75 %
+förbrukad budget är status "Inom budget", 75-100 % "I riskzonen" och över
+100 % "Över budget". Monitorer matchas mot katalogtjänster på URL:ens
+värdnamn; monitorer utan tjänst visas ändå och tjänster med URL men utan
+monitor listas under "Tjänster utan monitor". Samma data visas i
+tjänstedetaljens Tillförlitlighet-sektion (inklusive certifikatdagar). Allt
+läses live - inget sparas.
 
 ### Åtgärder (Actions)
 
@@ -199,6 +219,30 @@ Workflows (write) och Pull requests (write) - annars kan varken repot,
 `.github/workflows`-filerna eller PR:en skapas. Det lokala tokenet "GitHub -
 Lokalt gh" har alla fyra. Vänta på att CI i det nya repot byggt images och
 uppdaterat `environments/prod/app.yaml` innan infrastructure-PR:en mergas.
+
+### Behörigheter och aktivitetslogg
+
+Alla skrivande åtgärder ovan kräver admin-rollen. Identiteten hämtas ur
+ID-tokenet som Envoy-gatewayns OIDC-policy lägger i cookien `portal_id_token`
+(`environments/production/security-policy.yaml`: klartext via
+`disableTokenEncryption`, fast cookienamn och scopes `openid profile email`).
+Dashboarden verifierar signaturen mot Zitadels JWKS (RS256) och kontrollerar
+issuer, audience och giltighetstid innan identiteten används.
+
+- `NUXT_PORTAL_ADMINS` - kommaseparerad lista med e-post, användarnamn
+  och/eller Zitadels sub som får admin-rollen. Övriga inloggade blir `viewer`
+  (bara läsvyer). Listan är satt i prod-overlayen; saknas den blir ingen admin
+  (fail-closed).
+- I Kind-dev (`environments/dev`) sätts `NUXT_PORTAL_DEV_ACTOR=local-dev`
+  så att portalen går att skriva i utan OIDC-gateway. Lokal `nub run dev`
+  räcker med `NODE_ENV !== production`. Ska aldrig sättas i prod.
+- `GET /api/portal/me` visar vilken identitet och roll portalen läser ur
+  requesten - bra att kolla först om en åtgärd svarar 401/403.
+
+Varje försök till skrivande åtgärd loggas i tabellen `portal_audit_log`
+(aktör, roll, åtgärd, mål, utfall `success`/`error`/`denied`, sammanfattning,
+käll-IP och detalj). Skrivningen är best-effort - en trasig databas stoppar
+aldrig själva åtgärden. Loggen visas på `/logg` och läses via `GET /api/audit`.
 
 Sidan `/status` samlar Uptime Kuma-monitorer, Flux-avvikelser och degraderade
 tjänster. Den globala sökningen (Ctrl/Cmd-K) hämtar dessutom tjänster,
@@ -272,6 +316,11 @@ Dashboarden exponeras på `http://localhost:3300` (Tilt port-forward).
   offline.
 - `environments/dev/.env` gitignoras. Saknas den körs dashboarden ändå,
   men leveransvyn kan då bara se publika repos och PR:er.
+- `create-dev-secrets.sh` hämtar också Uptime Kuma-nyckeln ur prod-secretet
+  `dashboard-uptime-kuma` och sätter publika
+  `https://uptime.simonbrundin.com` som URL (Kind-podden når inte
+  prod-klustrets interna service-DNS). Saknas nyckeln visar `/katalog/slo`
+  och monitor-widgetarna en felvy i dev.
 
 ### Struktur
 
