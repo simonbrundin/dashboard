@@ -167,3 +167,38 @@ export async function kubectlJson<T = unknown>(
 		return null;
 	}
 }
+
+/**
+ * Kor kubectl och filtrerar med jq. Anvands for stora listor dar hela JSON:et
+ * inte behover passera Node (t.ex. VulnerabilityReports med tusentals fynd).
+ */
+export async function kubectlJq<T = unknown>(
+	args: string[],
+	filter: string,
+): Promise<T | null> {
+	const kubeconfig = kubeconfigPath();
+	const kubectlArgs = kubeconfig ? ["--kubeconfig", kubeconfig, ...args] : args;
+	const script = 'kubectl "$@" | jq -c "$JQ_FILTER"';
+
+	try {
+		const { stdout } = await execFileAsync(
+			"sh",
+			["-c", script, "sh", ...kubectlArgs],
+			{
+				timeout: 30000,
+				maxBuffer: 32 * 1024 * 1024,
+				env: {
+					...process.env,
+					JQ_FILTER: filter,
+					...(kubeconfig ? {} : { KUBECONFIG: undefined }),
+				},
+			},
+		);
+		if (!stdout.trim()) return null;
+		return JSON.parse(stdout) as T;
+	} catch (error: unknown) {
+		const err = error as { stderr?: string; message?: string };
+		console.error(`kubectl/jq ${args.join(" ")} failed: ${err.stderr || err.message}`);
+		return null;
+	}
+}

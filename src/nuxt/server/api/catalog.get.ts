@@ -13,7 +13,7 @@ import { githubJson } from "../utils/github";
 import { kubectlJson } from "../utils/kubectl";
 import { parseRepoFromGitUrl, type RouteItem } from "../utils/delivery";
 import { getRepoDocsInfo } from "../utils/docs";
-import type { TrivyVulnerabilityReportRaw } from "#shared/utils/security";
+import { loadVulnerabilityReports } from "../utils/security";
 
 // Tjänstekatalogen samlar samma livekällor som leveransvyn:
 //   - Flux (kustomizations + gitrepositories) -> tjänster i produktion
@@ -132,9 +132,7 @@ export default defineEventHandler(async (): Promise<CatalogOverview> => {
 		kubectlJson<{ items?: CatalogDatabaseCluster[] }>(
 			"get clusters.postgresql.cnpg.io -A -o json".split(" "),
 		),
-		kubectlJson<{ items?: TrivyVulnerabilityReportRaw[] }>(
-			"get vulnerabilityreports.aquasecurity.github.io -A -o json".split(" "),
-		),
+		loadVulnerabilityReports(),
 		fetchRepositories(),
 		loadCatalogIconOverrides(),
 	]);
@@ -147,7 +145,7 @@ export default defineEventHandler(async (): Promise<CatalogOverview> => {
 		deployments: deployments?.items ?? [],
 		namespaces: namespaces?.items ?? [],
 		databases: databases?.items ?? [],
-		vulnerabilityReports: vulnerabilityReports?.items ?? [],
+		vulnerabilityReports,
 		repositories: await addDocsPresence(
 			repositories,
 			gitRepositories?.items ?? [],
