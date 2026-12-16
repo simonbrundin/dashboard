@@ -291,8 +291,6 @@ PicoKVM:s skärm i en iframe från `picokvm.simonbrundin.com`.
   `picokvm.simonbrundin.com` innan iframen laddas. PicoKVM-lösenordet kommer
   från secretet `kvm-picokvm` (`NUXT_PICOKVM_PASSWORD`); de interna adresserna
   styrs av `NUXT_PICOKVM_URL` och `NUXT_PUBLIC_PICOKVM_UI_URL`.
-- Gateway-routen och OIDC-policyn för `picokvm.simonbrundin.com` ligger i
-  `environments/production` tillsammans med dashboarden.
 
 ## DORA metrics (/dora)
 
