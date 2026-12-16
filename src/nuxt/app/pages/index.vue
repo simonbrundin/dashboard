@@ -8,6 +8,7 @@ import {
   HomeFluxStatus,
   HomeOpenPrs,
   HomePxeStatus,
+  HomeSecurityAlerts,
   HomeUptimeKuma,
   TalosClusterOverview
 } from '#components'
@@ -39,6 +40,12 @@ const WIDGETS: HomeWidget[] = [
     id: 'alerts',
     title: 'Larm',
     component: HomeAlerts
+  },
+  {
+    id: 'security',
+    title: 'Säkerhet',
+    component: HomeSecurityAlerts,
+    clientOnly: true
   },
   {
     id: 'prs',
