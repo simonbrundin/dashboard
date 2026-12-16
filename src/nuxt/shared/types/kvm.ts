@@ -19,3 +19,9 @@ export interface KvmSwitchResponse {
   active: number | null
   error?: string
 }
+
+export interface KvmAutologinTokenResponse {
+  ok: boolean
+  token?: string
+  error?: string
+}

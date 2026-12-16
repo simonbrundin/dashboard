@@ -171,6 +171,30 @@ if kubectl --context admin@cluster1 version >/dev/null 2>&1; then
     fi
 fi
 
+# ---------------------------------------------------------------------
+# PicoKVM-inloggningen (KVM-sidan /kvm). Samma secret som i prod.
+# ---------------------------------------------------------------------
+if kubectl --context admin@cluster1 version >/dev/null 2>&1; then
+    pico_pw="$(kubectl --context admin@cluster1 get secret kvm-picokvm \
+        --namespace dashboard -o jsonpath='{.data.password}' 2>/dev/null \
+        | base64 -d)" || true
+
+    if [ -n "$pico_pw" ]; then
+        if kubectl "${context_args[@]}" get secret "$SECRET" \
+            --namespace "$NAMESPACE" >/dev/null 2>&1; then
+            kubectl "${context_args[@]}" patch secret "$SECRET" \
+                --namespace "$NAMESPACE" --type merge \
+                -p "{\"data\":{\"NUXT_PICOKVM_PASSWORD\":\"$(printf %s "$pico_pw" | base64 | tr -d '\n')\"}}" >/dev/null
+        else
+            kubectl "${context_args[@]}" create secret generic "$SECRET" \
+                --namespace "$NAMESPACE" \
+                --from-literal=NUXT_PICOKVM_PASSWORD="$pico_pw" \
+                --dry-run=client -o yaml | kubectl "${context_args[@]}" apply -f - >/dev/null
+        fi
+        echo "secret $SECRET uppdaterad med PicoKVM-losen"
+    fi
+fi
+
 # Podden läser secreten vid start - en ändrad token syns först efter en
 # omstart.
 if kubectl "${context_args[@]}" get deployment dashboard-app \

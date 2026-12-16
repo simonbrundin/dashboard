@@ -4,6 +4,7 @@
 // HDMI-switch). /query är en legacy-fråga som inte är verifierad på MLEEDA;
 // därför sparas senast lyckade portbyte i minnet som fallback.
 
+import { createHmac, timingSafeEqual } from "node:crypto";
 import type { KvmComputer, KvmSwitchResponse } from "#shared/types/kvm";
 
 export class KvmUpstreamError extends Error {}
@@ -185,4 +186,44 @@ export async function loginPicokvm(
 		);
 	}
 	return token;
+}
+
+const AUTOLOGIN_TOKEN_TTL_MS = 300_000;
+
+function picokvmAutologinSignature(secret: string, expiresAt: number): string {
+	return createHmac("sha256", secret)
+		.update(`kvm-autologin:${expiresAt}`)
+		.digest("base64url");
+}
+
+/** Kortlivad signerad token som /autologin kräver innan PicoKVM-cookien sätts. */
+export function createPicokvmAutologinToken(
+	secret: string,
+	nowMs: number = Date.now(),
+	ttlMs: number = AUTOLOGIN_TOKEN_TTL_MS,
+): string {
+	const expiresAt = nowMs + ttlMs;
+	return `${expiresAt}.${picokvmAutologinSignature(secret, expiresAt)}`;
+}
+
+/** Verifierar signaturen och giltighetstiden för en autologin-token. */
+export function verifyPicokvmAutologinToken(
+	token: string,
+	secret: string,
+	nowMs: number = Date.now(),
+): boolean {
+	if (!secret || !token) return false;
+	const [expiresRaw, signature] = token.split(".");
+	const expiresAt = Number(expiresRaw);
+	if (!expiresRaw || !signature || !Number.isSafeInteger(expiresAt)) {
+		return false;
+	}
+	if (expiresAt <= nowMs) return false;
+
+	const expected = Buffer.from(
+		picokvmAutologinSignature(secret, expiresAt),
+	);
+	const provided = Buffer.from(signature);
+	if (expected.length !== provided.length) return false;
+	return timingSafeEqual(expected, provided);
 }
