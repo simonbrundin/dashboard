@@ -6,6 +6,8 @@ import type {
 	AlertSeverity,
 	AlertSilence,
 	AlertSilenceMatcher,
+	AlertSilenceRequest,
+	AlertSilenceScope,
 	AlertsSummary,
 } from "#shared/types/alerts";
 
@@ -400,4 +402,170 @@ export function sortAlerts(alerts: readonly AlertItem[]): AlertItem[] {
 		const bTime = b.activeAt ?? "";
 		return aTime.localeCompare(bTime) || a.alertname.localeCompare(b.alertname);
 	});
+}
+
+export const ALERT_SILENCE_DEFAULT_COMMENT = "Tystad från dashboarden";
+export const ALERT_SILENCE_MAX_DURATION_MINUTES = 7 * 24 * 60;
+
+export interface AlertSilenceDraft {
+	scope: AlertSilenceScope;
+	durationMinutes: number;
+	comment: string;
+	labels: Record<string, string>;
+}
+
+export type AlertSilenceParseResult =
+	| { ok: true; value: AlertSilenceDraft }
+	| { ok: false; error: string };
+
+const LABEL_NAME_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
+const SILENCE_ID_PATTERN = /^[a-zA-Z0-9_-]{1,100}$/;
+
+/**
+ * Bygger Alertmanager-matchers för ett larm och det valda omfånget.
+ * "instance" tar alla larmets labels, "alertname" bara larmnamnet och
+ * "namespace" larmnamnet plus namespace.
+ */
+export function silenceMatchersForScope(
+	labels: Record<string, string>,
+	scope: AlertSilenceScope,
+): AlertSilenceMatcher[] {
+	if (scope === "alertname" || scope === "namespace") {
+		const matchers: AlertSilenceMatcher[] = [];
+		const alertname = labels.alertname?.trim();
+		if (alertname) {
+			matchers.push({
+				name: "alertname",
+				value: alertname,
+				isRegex: false,
+				isEqual: true,
+			});
+		}
+		if (scope === "namespace") {
+			const namespace = labels.namespace?.trim();
+			if (namespace) {
+				matchers.push({
+					name: "namespace",
+					value: namespace,
+					isRegex: false,
+					isEqual: true,
+				});
+			}
+		}
+		return matchers;
+	}
+
+	return Object.entries(labels)
+		.filter(([name, value]) => Boolean(name) && value !== "")
+		.sort(([a], [b]) => a.localeCompare(b))
+		.map(([name, value]) => ({
+			name,
+			value,
+			isRegex: false,
+			isEqual: true,
+		}));
+}
+
+/** Tolkar och validerar en tystnadsförfrågan från klienten. */
+export function parseAlertSilenceDraft(raw: unknown): AlertSilenceParseResult {
+	if (!isRecord(raw)) return { ok: false, error: "Ogiltig begäran" };
+
+	const rawLabels = raw.labels;
+	if (!isRecord(rawLabels)) {
+		return { ok: false, error: "Larmets labels saknas" };
+	}
+	const entries = Object.entries(rawLabels);
+	if (entries.length === 0 || entries.length > 64) {
+		return { ok: false, error: "Larmets labels saknas" };
+	}
+
+	const labels: Record<string, string> = {};
+	for (const [name, value] of entries) {
+		if (!LABEL_NAME_PATTERN.test(name) || name.length > 128) {
+			return {
+				ok: false,
+				error: `Ogiltigt labelnamn: ${name.slice(0, 40)}`,
+			};
+		}
+		if (typeof value !== "string" || value.length > 500) {
+			return {
+				ok: false,
+				error: `Ogiltigt labelvärde för ${name}`,
+			};
+		}
+		labels[name] = value;
+	}
+
+	if (!labels.alertname?.trim()) {
+		return { ok: false, error: "Larmets alertname saknas" };
+	}
+
+	const rawScope = raw.scope === undefined ? "instance" : raw.scope;
+	if (
+		rawScope !== "instance"
+		&& rawScope !== "alertname"
+		&& rawScope !== "namespace"
+	) {
+		return { ok: false, error: "Ogiltigt tystnadsomfång" };
+	}
+	if (rawScope === "namespace" && !labels.namespace?.trim()) {
+		return { ok: false, error: "Larmet saknar namespace" };
+	}
+
+	const durationMinutes = raw.durationMinutes;
+	if (
+		typeof durationMinutes !== "number"
+		|| !Number.isInteger(durationMinutes)
+		|| durationMinutes < 1
+		|| durationMinutes > ALERT_SILENCE_MAX_DURATION_MINUTES
+	) {
+		return {
+			ok: false,
+			error: `Varaktigheten måste vara 1-${ALERT_SILENCE_MAX_DURATION_MINUTES} minuter`,
+		};
+	}
+
+	const rawComment = raw.comment;
+	if (
+		rawComment !== undefined
+		&& rawComment !== null
+		&& typeof rawComment !== "string"
+	) {
+		return { ok: false, error: "Kommentaren måste vara text" };
+	}
+	const comment =
+		(typeof rawComment === "string" ? rawComment.trim() : "")
+		|| ALERT_SILENCE_DEFAULT_COMMENT;
+	if (comment.length > 300) {
+		return { ok: false, error: "Kommentaren får högst vara 300 tecken" };
+	}
+
+	return {
+		ok: true,
+		value: {
+			scope: rawScope,
+			durationMinutes,
+			comment,
+			labels,
+		},
+	};
+}
+
+/** Bygger Alertmanagers silences-payload inklusive start- och sluttid. */
+export function buildAlertSilenceRequest(
+	draft: AlertSilenceDraft,
+	createdBy: string,
+	now: number = Date.now(),
+): AlertSilenceRequest {
+	return {
+		matchers: silenceMatchersForScope(draft.labels, draft.scope),
+		startsAt: new Date(now).toISOString(),
+		endsAt: new Date(now + draft.durationMinutes * 60_000).toISOString(),
+		createdBy,
+		comment: draft.comment,
+	};
+}
+
+export function isValidAlertSilenceId(value: unknown): value is string {
+	return typeof value === "string" && SILENCE_ID_PATTERN.test(value);
 }

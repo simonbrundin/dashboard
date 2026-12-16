@@ -259,6 +259,13 @@ runbook-länkar. Källorna läses via Kubernetes service-proxy i namespace
 (Watchdog/InfoInhibitor) döljs som standard i vyn. Samma data visas som en
 kompakt widget på startsidan (`HomeAlerts`) med statistik och topp 4 larm.
 
+Admin kan dessutom **tysta** ett larm direkt i vyn (`POST /api/alerts/silences`)
+och **avsluta** en aktiv tystnad (`DELETE /api/alerts/silences/<id>`). Tystnaden
+skapas i Alertmanager med valt omfång (bara larmet, samma alertname eller samma
+larm i samma namespace), varaktighet och kommentar. Åtgärderna kräver admin-rollen,
+loggas i aktivitetsloggen och ClusterRole behöver även `create`/`delete` på
+`services/proxy`.
+
 ## Backup (/backup)
 
 Sidan `/backup` visar backupstatus för Longhorn mot B2 och CloudNativePG:
@@ -268,6 +275,24 @@ senaste lyckade och misslyckade backup och schema. Data läses via `/api/backups
 (cachas 5 minuter). ClusterRole behöver läsrätt på Longhorns `backups`,
 `backupvolumes`, `backuptargets`, `recurringjobs` samt CNPG:s `backups` och
 `scheduledbackups`.
+
+## KVM (/kvm)
+
+Sidan `/kvm` ersätter den tidigare fristående sidan `kvm.simonbrundin.com`.
+Den visar knappar för datorerna i 16-portars HDMI-switchen och bäddar in
+PicoKVM:s skärm i en iframe från `picokvm.simonbrundin.com`.
+
+- `GET /api/kvm/computers` läser nod->port-mappningen från kvm-api.py på
+  PXE-Pi:n (`NUXT_KVM_API`, standard `http://10.10.10.2:8099`). Aktiv port
+  kommer från `/query` med senast lyckade portbyte som fallback.
+- `POST /api/kvm/switch` byter ingång. Kräver admin-rollen och loggas som
+  åtgärden `kvm.switch` i aktivitetsloggen.
+- `/autologin` sätter PicoKVM:s `authToken`-cookie på
+  `picokvm.simonbrundin.com` innan iframen laddas. PicoKVM-lösenordet kommer
+  från secretet `kvm-picokvm` (`NUXT_PICOKVM_PASSWORD`); de interna adresserna
+  styrs av `NUXT_PICOKVM_URL` och `NUXT_PUBLIC_PICOKVM_UI_URL`.
+- Gateway-routen och OIDC-policyn för `picokvm.simonbrundin.com` ligger i
+  `environments/production` tillsammans med dashboarden.
 
 ## DORA metrics (/dora)
 

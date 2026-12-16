@@ -1,0 +1,19 @@
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: Backend
+metadata:
+  name: picokvm
+  namespace: dashboard
+spec:
+  # PicoKVM (Luckfox, 10.10.10.81) serverar sitt interaktiva webb-UI pa ren
+  # HTTP. Envoy Gateway terminerar TLS i Gateway-listenern och proxyar
+  # vidare hit, inklusive WebSocket-uppgraderingen som UI:t anvander for
+  # tangentbord och mus (/socket.io/?EIO=3&transport=websocket).
+  #
+  # appProtocols lamnas tomt - PicoKVM ar HTTP/1.1 och WebSocket kravs for
+  # att HID-händelserna ska fungera.
+  # tls lamnas tomt - backend är ren HTTP.
+  endpoints:
+    - ip:
+        address: 10.10.10.81
+        port: 80

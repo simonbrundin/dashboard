@@ -68,7 +68,8 @@ rules:
     verbs: ["get", "list"]
   # Larmvyn: Prometheus (/api/v1/alerts) och Alertmanager
   # (/api/v2/alerts, /api/v2/silences) nås via Kubernetes service-proxy.
-  # Bara GET - dashboarden läser larm och tystnader, ändrar inget.
+  # get läser larm och tystnader; create/delete används av "Tysta" och
+  # "Avsluta tystnad" i /larm (POST/DELETE till Alertmanagers API).
   - apiGroups: [""]
     resources: ["services/proxy"]
-    verbs: ["get"]
+    verbs: ["get", "create", "delete"]

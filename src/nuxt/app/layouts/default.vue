@@ -138,6 +138,12 @@ const baseLinks: NavigationMenuItem[] = [
     onSelect: close
   },
   {
+    label: 'KVM',
+    icon: 'i-lucide-monitor',
+    to: '/kvm',
+    onSelect: close
+  },
+  {
     label: 'Diskar',
     icon: 'i-lucide-hard-drive',
     to: '/diskar',

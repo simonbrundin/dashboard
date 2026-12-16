@@ -19,11 +19,14 @@ export type PortalAction =
 	| "talos.cordon"
 	| "talos.uncordon"
 	| "talos.upgrade"
+	| "alerts.silence"
+	| "alerts.unsilence"
 	| "models.seed"
 	| "models.import"
 	| "models.refresh-prices"
 	| "models.fetch-more"
-	| "models.pinch-bench";
+	| "models.pinch-bench"
+	| "kvm.switch";
 
 /** Identitet ur ett verifierat ID-token. */
 export interface PortalIdentity {

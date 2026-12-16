@@ -1,17 +1,25 @@
 <script setup lang="ts">
 import type {
   AlertItem,
+  AlertSilence,
+  AlertSilenceScope,
   AlertsResponse,
   AlertSeverity,
 } from '#shared/types/alerts'
-import { formatAlertForCopy, sortAlerts } from '#shared/utils/alerts'
+import type { PortalRole } from '#shared/types/portalAudit'
 import type { UptimeKumaMonitor, UptimeKumaResponse } from '#shared/types/uptimeKuma'
+import { formatAlertForCopy, silenceMatchersForScope, sortAlerts } from '#shared/utils/alerts'
 import {
   formatCertDays,
   formatResponseTime,
   formatUptime,
   statusLabel,
 } from '#shared/utils/uptimeKuma'
+
+interface PortalMe {
+  role: PortalRole
+  actor: string
+}
 
 useHead({
   title: 'Larm | Dashboard',
@@ -33,6 +41,9 @@ const {
   error: kumaError,
   refresh: refreshKuma,
 } = await useFetch<UptimeKumaResponse>('/api/uptime-kuma', { lazy: true })
+
+const { data: me } = await useFetch<PortalMe>('/api/portal/me', { lazy: true })
+const isAdmin = computed(() => me.value?.role === 'admin')
 
 async function refreshAll() {
   await Promise.all([refresh(), refreshKuma()])
@@ -79,6 +90,15 @@ async function copyAlert(alert: AlertItem) {
     })
   }
 }
+
+const silenceOpen = ref(false)
+const silenceAlert = ref<AlertItem | null>(null)
+const silenceScope = ref<AlertSilenceScope>('instance')
+const silenceDuration = ref(60)
+const silenceComment = ref('')
+const silenceSaving = ref(false)
+const silenceError = ref<string | null>(null)
+const expiringSilenceId = ref<string | null>(null)
 
 onBeforeUnmount(() => {
   if (copiedTimer) clearTimeout(copiedTimer)
@@ -262,6 +282,109 @@ function relativeTime(date?: string | null) {
   const days = Math.floor(hours / 24)
   return `${prefix}${days} ${days === 1 ? 'dag' : 'dagar'}`
 }
+
+const silenceDurationOptions = [
+  { label: '15 minuter', value: 15 },
+  { label: '1 timme', value: 60 },
+  { label: '4 timmar', value: 240 },
+  { label: '24 timmar', value: 1440 },
+  { label: '7 dagar', value: 10080 },
+]
+
+const silenceScopeOptions = computed(() => {
+  const options: { label: string; value: AlertSilenceScope }[] = [
+    { label: 'Endast detta larm (alla labels)', value: 'instance' },
+    { label: 'Alla larm med samma namn', value: 'alertname' },
+  ]
+  if (silenceAlert.value?.labels.namespace) {
+    options.push({ label: 'Samma larm i samma namespace', value: 'namespace' })
+  }
+  return options
+})
+
+const silenceMatcherPreview = computed(() =>
+  silenceAlert.value
+    ? silenceMatchersForScope(silenceAlert.value.labels, silenceScope.value)
+    : [],
+)
+
+function openSilence(alert: AlertItem) {
+  silenceAlert.value = alert
+  silenceScope.value = 'instance'
+  silenceDuration.value = 60
+  silenceComment.value = ''
+  silenceError.value = null
+  silenceOpen.value = true
+}
+
+function requestErrorMessage(error: unknown, fallback: string): string {
+  if (error && typeof error === 'object') {
+    const candidate = error as {
+      data?: { statusMessage?: string; message?: string }
+      statusMessage?: string
+      message?: string
+    }
+    return candidate.data?.statusMessage
+      ?? candidate.data?.message
+      ?? candidate.statusMessage
+      ?? candidate.message
+      ?? fallback
+  }
+  return fallback
+}
+
+async function submitSilence() {
+  const alert = silenceAlert.value
+  if (!alert || silenceSaving.value) return
+  silenceSaving.value = true
+  silenceError.value = null
+  try {
+    await $fetch('/api/alerts/silences', {
+      method: 'POST',
+      body: {
+        labels: alert.labels,
+        scope: silenceScope.value,
+        durationMinutes: silenceDuration.value,
+        comment: silenceComment.value,
+      },
+    })
+    toast.add({
+      title: 'Larmet tystat',
+      description: `${alert.alertname} i ${silenceDuration.value} min`,
+      color: 'success',
+    })
+    silenceOpen.value = false
+    await refresh()
+  } catch (error) {
+    silenceError.value = requestErrorMessage(error, 'Kunde inte skapa tystnaden.')
+  } finally {
+    silenceSaving.value = false
+  }
+}
+
+async function expireSilence(silence: AlertSilence) {
+  if (expiringSilenceId.value) return
+  expiringSilenceId.value = silence.id
+  try {
+    await $fetch(`/api/alerts/silences/${encodeURIComponent(silence.id)}`, {
+      method: 'DELETE',
+    })
+    toast.add({
+      title: 'Tystnaden avslutad',
+      description: silence.comment || silence.id,
+      color: 'success',
+    })
+    await refresh()
+  } catch (error) {
+    toast.add({
+      title: 'Kunde inte avsluta tystnaden',
+      description: requestErrorMessage(error, 'Försök igen.'),
+      color: 'error',
+    })
+  } finally {
+    expiringSilenceId.value = null
+  }
+}
 </script>
 
 <template>
@@ -302,7 +425,7 @@ function relativeTime(date?: string | null) {
             <code class="text-xs">/api/v2/silences</code>). Prometheus ser även
             <code class="text-xs">pending</code>-larm innan de når Alertmanager.
             <code class="text-xs">severity=none</code> (Watchdog/InfoInhibitor) döljs
-            som standard.
+            som standard. Tysta och avsluta tystnader kräver admin-rollen och loggas.
           </p>
         </div>
 
@@ -450,6 +573,16 @@ function relativeTime(date?: string | null) {
                 </span>
                 <div class="ml-auto flex flex-wrap items-center gap-2">
                   <UButton
+                    v-if="isAdmin"
+                    size="xs"
+                    variant="subtle"
+                    color="warning"
+                    icon="i-lucide-bell-off"
+                    @click="openSilence(alert)"
+                  >
+                    Tysta
+                  </UButton>
+                  <UButton
                     size="xs"
                     variant="subtle"
                     color="neutral"
@@ -480,7 +613,7 @@ function relativeTime(date?: string | null) {
             Tystnader
           </h2>
           <p class="text-sm text-muted mb-3">
-            Aktiva tystnader i Alertmanager.
+            Aktiva tystnader i Alertmanager. Tystnader kan skapas och avslutas av admin.
           </p>
           <p
             v-if="!data?.silences.length"
@@ -504,9 +637,22 @@ function relativeTime(date?: string | null) {
                     {{ silence.comment || 'Tystnad utan kommentar' }}
                   </span>
                 </div>
-                <span class="text-xs text-muted">
-                  {{ silence.createdBy }}
-                </span>
+                <div class="flex items-center gap-2">
+                  <span class="text-xs text-muted">
+                    {{ silence.createdBy }}
+                  </span>
+                  <UButton
+                    v-if="isAdmin"
+                    size="xs"
+                    variant="subtle"
+                    color="error"
+                    icon="i-lucide-x"
+                    :loading="expiringSilenceId === silence.id"
+                    @click="expireSilence(silence)"
+                  >
+                    Avsluta
+                  </UButton>
+                </div>
               </div>
               <div class="flex flex-wrap items-center gap-1.5">
                 <UBadge
@@ -603,6 +749,89 @@ function relativeTime(date?: string | null) {
           </div>
         </section>
       </div>
+
+        <UModal
+          v-model:open="silenceOpen"
+          :title="silenceAlert ? 'Tysta ' + silenceAlert.alertname : 'Tysta larm'"
+          description="Skapar en tystnad i Alertmanager. Den kan avslutas när som helst."
+        >
+          <template #body>
+            <div class="space-y-4">
+              <UAlert
+                v-if="silenceError"
+                color="error"
+                variant="subtle"
+                icon="i-lucide-triangle-alert"
+                :description="silenceError"
+              />
+              <UFormField label="Omfång" help="Välj vilka larm som ska tystas.">
+                <USelect
+                  v-model="silenceScope"
+                  :items="silenceScopeOptions"
+                  class="w-full"
+                />
+              </UFormField>
+              <div>
+                <p class="text-sm font-medium mb-1.5">
+                  Matchers
+                </p>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <UBadge
+                    v-for="matcher in silenceMatcherPreview"
+                    :key="`${matcher.name}-${matcher.value}`"
+                    color="neutral"
+                    variant="subtle"
+                    size="xs"
+                    class="font-mono"
+                  >
+                    {{ matcher.name }}={{ matcher.value }}
+                  </UBadge>
+                </div>
+                <p class="text-xs text-muted mt-1.5">
+                  Alertmanager matchar larmens labels exakt.
+                </p>
+              </div>
+              <UFormField label="Varaktighet">
+                <USelect
+                  v-model="silenceDuration"
+                  :items="silenceDurationOptions"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField
+                label="Kommentar"
+                help="Tomt = standardkommentaren. Skriv gärna varför tystnaden skapas."
+              >
+                <UInput
+                  v-model="silenceComment"
+                  placeholder="T.ex. planerat underhåll"
+                  maxlength="300"
+                  class="w-full"
+                />
+              </UFormField>
+            </div>
+          </template>
+          <template #footer>
+            <div class="flex justify-end gap-2 w-full">
+              <UButton
+                color="neutral"
+                variant="ghost"
+                :disabled="silenceSaving"
+                @click="silenceOpen = false"
+              >
+                Avbryt
+              </UButton>
+              <UButton
+                icon="i-lucide-bell-off"
+                color="warning"
+                :loading="silenceSaving"
+                @click="submitSilence"
+              >
+                Tysta larm
+              </UButton>
+            </div>
+          </template>
+        </UModal>
     </template>
   </UDashboardPanel>
 </template>

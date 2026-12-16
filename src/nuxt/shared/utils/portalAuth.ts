@@ -19,11 +19,14 @@ export const PORTAL_ACTION_LABELS: Record<PortalAction, string> = {
 	"talos.cordon": "Corda nod",
 	"talos.uncordon": "Uncorda nod",
 	"talos.upgrade": "Talos/Kubernetes-uppgradering",
+	"alerts.silence": "Tysta larm (Alertmanager)",
+	"alerts.unsilence": "Avsluta larmtystnad (Alertmanager)",
 	"models.seed": "Ladda modellkatalog (seed)",
 	"models.import": "Importera modeller",
 	"models.refresh-prices": "Uppdatera modellpriser",
 	"models.fetch-more": "Hämta fler modeller",
 	"models.pinch-bench": "Importera PinchBench",
+	"kvm.switch": "Byt KVM-ingång",
 };
 
 export const PORTAL_AUDIT_STATUSES: readonly PortalAuditStatus[] = [

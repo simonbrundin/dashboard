@@ -7,6 +7,11 @@ resources:
   - ../base
   - http-route.yaml
   - security-policy.yaml
+  # PicoKVM-UI:t på egen host, inbäddat som iframe i /kvm.
+  - picokvm-route.yaml
+  - picokvm-backend.yaml
+  - zitadel-oidc-backend.yaml
+  - picokvm-security-policy.yaml
   - secrets
   - db
 

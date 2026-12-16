@@ -29,6 +29,8 @@ export interface AlertSilenceMatcher {
 	isEqual: boolean;
 }
 
+export type AlertSilenceScope = "instance" | "alertname" | "namespace";
+
 export interface AlertSilence {
 	id: string;
 	matchers: AlertSilenceMatcher[];
@@ -38,6 +40,14 @@ export interface AlertSilence {
 	createdBy: string;
 	comment: string;
 	state: string;
+}
+
+export interface AlertSilenceRequest {
+	matchers: AlertSilenceMatcher[];
+	startsAt: string;
+	endsAt: string;
+	createdBy: string;
+	comment: string;
 }
 
 export interface AlertsSummary {

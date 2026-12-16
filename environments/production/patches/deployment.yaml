@@ -18,6 +18,12 @@ spec:
             # användarnamn och Zitadel-sub. Övriga inloggade är viewer.
             - name: NUXT_PORTAL_ADMINS
               value: "simonbrundin@gmail.com,simonbrundin,346062090475757945"
+            # PicoKVM-inloggningen för /autologin (picokvm.simonbrundin.com).
+            - name: NUXT_PICOKVM_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: kvm-picokvm
+                  key: password
           envFrom:
             - secretRef:
                 name: dashboard-uptime-kuma

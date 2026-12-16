@@ -3,13 +3,17 @@ import { test } from 'node:test'
 import {
   activeSilences,
   alertLabelSignature,
+  buildAlertSilenceRequest,
   buildAlertsSummary,
   formatAlertForCopy,
+  isValidAlertSilenceId,
   mergeAlerts,
   normalizeSeverity,
+  parseAlertSilenceDraft,
   parseAlertmanagerAlerts,
   parseAlertmanagerSilences,
   parsePrometheusAlerts,
+  silenceMatchersForScope,
   sortAlerts,
 } from '../shared/utils/alerts.ts'
 
@@ -225,4 +229,81 @@ test('formaterar larminfo för clipboard', () => {
   assert.match(text, /^Runbook: https:\/\/runbooks\.example\.com\/kubejobfailed$/m)
   assert.ok(text.includes('Labels:\nalertname=KubeJobFailed\njob_name=matchi-verify-29955000\nnamespace=stk\nseverity=warning'))
   assert.ok(text.includes('Annotations:\ndescription=Job stk/matchi-verify-29955000 failed.\nrunbook_url=https://runbooks.example.com/kubejobfailed\nsummary=Job failed to complete.'))
+})
+
+test('silenceMatchersForScope bygger matchers för valt omfång', () => {
+  const labels = { alertname: 'KubeJobFailed', namespace: 'stk', severity: 'warning' }
+
+  assert.deepEqual(silenceMatchersForScope(labels, 'alertname'), [
+    { name: 'alertname', value: 'KubeJobFailed', isRegex: false, isEqual: true },
+  ])
+  assert.deepEqual(silenceMatchersForScope(labels, 'namespace'), [
+    { name: 'alertname', value: 'KubeJobFailed', isRegex: false, isEqual: true },
+    { name: 'namespace', value: 'stk', isRegex: false, isEqual: true },
+  ])
+  assert.deepEqual(silenceMatchersForScope(labels, 'instance'), [
+    { name: 'alertname', value: 'KubeJobFailed', isRegex: false, isEqual: true },
+    { name: 'namespace', value: 'stk', isRegex: false, isEqual: true },
+    { name: 'severity', value: 'warning', isRegex: false, isEqual: true },
+  ])
+})
+
+test('parseAlertSilenceDraft validerar och normaliserar', () => {
+  const parsed = parseAlertSilenceDraft({
+    labels: { alertname: 'KubeJobFailed', namespace: 'stk' },
+    scope: 'namespace',
+    durationMinutes: 60,
+    comment: '  Underhåll  ',
+  })
+  if (!parsed.ok) throw new Error(parsed.error)
+  assert.deepEqual(parsed.value, {
+    scope: 'namespace',
+    durationMinutes: 60,
+    comment: 'Underhåll',
+    labels: { alertname: 'KubeJobFailed', namespace: 'stk' },
+  })
+
+  const defaultComment = parseAlertSilenceDraft({
+    labels: { alertname: 'X' },
+    durationMinutes: 15,
+  })
+  if (!defaultComment.ok) throw new Error(defaultComment.error)
+  assert.equal(defaultComment.value.comment, 'Tystad från dashboarden')
+  assert.equal(defaultComment.value.scope, 'instance')
+
+  assert.equal(parseAlertSilenceDraft(null).ok, false)
+  assert.equal(parseAlertSilenceDraft({ labels: {}, durationMinutes: 15 }).ok, false)
+  assert.equal(parseAlertSilenceDraft({ labels: { alertname: 'X' }, durationMinutes: 0 }).ok, false)
+  assert.equal(parseAlertSilenceDraft({ labels: { alertname: 'X' }, durationMinutes: 7 * 24 * 60 + 1 }).ok, false)
+  assert.equal(parseAlertSilenceDraft({ labels: { alertname: 'X' }, scope: 'namespace', durationMinutes: 15 }).ok, false)
+  assert.equal(parseAlertSilenceDraft({ labels: { 'bad label': 'x', alertname: 'X' }, durationMinutes: 15 }).ok, false)
+})
+
+test('buildAlertSilenceRequest sätter start och slut utifrån varaktigheten', () => {
+  const draft = {
+    scope: 'alertname' as const,
+    durationMinutes: 90,
+    comment: 'Test',
+    labels: { alertname: 'KubeJobFailed' },
+  }
+  const now = Date.parse('2026-12-16T12:00:00Z')
+
+  assert.deepEqual(buildAlertSilenceRequest(draft, 'simon@example.com', now), {
+    matchers: [
+      { name: 'alertname', value: 'KubeJobFailed', isRegex: false, isEqual: true },
+    ],
+    startsAt: '2026-12-16T12:00:00.000Z',
+    endsAt: '2026-12-16T13:30:00.000Z',
+    createdBy: 'simon@example.com',
+    comment: 'Test',
+  })
+})
+
+test('isValidAlertSilenceId accepterar bara säkra id:n', () => {
+  assert.equal(isValidAlertSilenceId('5d8d7c1a-2b3c-4d5e-8f90-1234567890ab'), true)
+  assert.equal(isValidAlertSilenceId('abc-123'), true)
+  assert.equal(isValidAlertSilenceId(''), false)
+  assert.equal(isValidAlertSilenceId('../../api'), false)
+  assert.equal(isValidAlertSilenceId('a b'), false)
+  assert.equal(isValidAlertSilenceId(123), false)
 })
