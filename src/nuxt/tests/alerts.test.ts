@@ -4,6 +4,7 @@ import {
   activeSilences,
   alertLabelSignature,
   buildAlertsSummary,
+  formatAlertForCopy,
   mergeAlerts,
   normalizeSeverity,
   parseAlertmanagerAlerts,
@@ -187,4 +188,28 @@ test('summerar och sorterar larm', () => {
     ['warning', 'pending', 'LonghornVolumeBackupStale'],
     ['none', 'firing', 'Watchdog'],
   ])
+})
+
+test('formaterar larminfo för clipboard', () => {
+  const merged = mergeAlerts(
+    parsePrometheusAlerts(prometheusPayload),
+    parseAlertmanagerAlerts(alertmanagerPayload),
+  )
+  const job = merged.find(alert => alert.alertname === 'KubeJobFailed')
+  assert.ok(job)
+  const text = formatAlertForCopy(job)
+
+  assert.match(text, /^Larm: KubeJobFailed$/m)
+  assert.match(text, /^Allvarlighetsgrad: warning$/m)
+  assert.match(text, /^Status: firing$/m)
+  assert.match(text, /^Tystad: ja$/m)
+  assert.match(text, /^Inhiberad: nej$/m)
+  assert.match(text, /^Tystnad-ID:n: silence-1$/m)
+  assert.match(text, /^Aktiv sedan: 2026-12-16T01:00:00Z$/m)
+  assert.match(text, /^Värde: 1e\+00$/m)
+  assert.match(text, /^Sammanfattning: Job failed to complete\.$/m)
+  assert.match(text, /^Beskrivning: Job stk\/matchi-verify-29955000 failed\.$/m)
+  assert.match(text, /^Runbook: https:\/\/runbooks\.example\.com\/kubejobfailed$/m)
+  assert.ok(text.includes('Labels:\nalertname=KubeJobFailed\njob_name=matchi-verify-29955000\nnamespace=stk\nseverity=warning'))
+  assert.ok(text.includes('Annotations:\ndescription=Job stk/matchi-verify-29955000 failed.\nrunbook_url=https://runbooks.example.com/kubejobfailed\nsummary=Job failed to complete.'))
 })

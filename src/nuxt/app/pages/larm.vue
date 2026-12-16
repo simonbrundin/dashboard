@@ -4,7 +4,7 @@ import type {
   AlertsResponse,
   AlertSeverity,
 } from '#shared/types/alerts'
-import { sortAlerts } from '#shared/utils/alerts'
+import { formatAlertForCopy, sortAlerts } from '#shared/utils/alerts'
 
 useHead({
   title: 'Larm | Dashboard',
@@ -25,6 +25,37 @@ const search = ref('')
 const severityFilter = ref('all')
 const stateFilter = ref('all')
 const includeNone = ref(false)
+
+const toast = useToast()
+const copiedId = ref<string | null>(null)
+let copiedTimer: ReturnType<typeof setTimeout> | null = null
+
+async function copyAlert(alert: AlertItem) {
+  try {
+    await navigator.clipboard.writeText(formatAlertForCopy(alert))
+    copiedId.value = alert.id
+    toast.add({
+      title: 'Larm kopierat',
+      description: alert.alertname,
+      color: 'success',
+    })
+    if (copiedTimer) clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => {
+      if (copiedId.value === alert.id) copiedId.value = null
+    }, 1500)
+  } catch (error) {
+    console.error('Kunde inte kopiera larm:', error)
+    toast.add({
+      title: 'Kunde inte kopiera',
+      description: 'Urklipp är inte tillgängligt i webbläsaren.',
+      color: 'error',
+    })
+  }
+}
+
+onBeforeUnmount(() => {
+  if (copiedTimer) clearTimeout(copiedTimer)
+})
 
 const alerts = computed(() => data.value?.alerts ?? [])
 const summary = computed(() => data.value?.summary)
@@ -374,18 +405,28 @@ function relativeTime(date?: string | null) {
                 <span v-if="alert.value" class="text-xs text-muted font-mono">
                   värde {{ alert.value }}
                 </span>
-                <UButton
-                  v-if="alert.runbookUrl"
-                  :to="alert.runbookUrl"
-                  target="_blank"
-                  size="xs"
-                  variant="subtle"
-                  color="neutral"
-                  icon="i-lucide-book-open"
-                  class="ml-auto"
-                >
-                  Runbook
-                </UButton>
+                <div class="ml-auto flex flex-wrap items-center gap-2">
+                  <UButton
+                    size="xs"
+                    variant="subtle"
+                    color="neutral"
+                    :icon="copiedId === alert.id ? 'i-lucide-check' : 'i-lucide-copy'"
+                    @click="copyAlert(alert)"
+                  >
+                    {{ copiedId === alert.id ? 'Kopierat' : 'Kopiera larminfo' }}
+                  </UButton>
+                  <UButton
+                    v-if="alert.runbookUrl"
+                    :to="alert.runbookUrl"
+                    target="_blank"
+                    size="xs"
+                    variant="subtle"
+                    color="neutral"
+                    icon="i-lucide-book-open"
+                  >
+                    Runbook
+                  </UButton>
+                </div>
               </div>
             </article>
           </div>

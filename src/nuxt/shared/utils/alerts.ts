@@ -278,6 +278,48 @@ export function buildAlertsSummary(
 	};
 }
 
+/**
+ * Text för clipboard: allt en agent behöver för att börja felsöka larmet.
+ * Fälten har fast ordning och labels/annotations sorteras så utdatan blir
+ * förutsägbar mellan gånger.
+ */
+export function formatAlertForCopy(alert: AlertItem): string {
+	const lines: string[] = [
+		`Larm: ${alert.alertname}`,
+		`Allvarlighetsgrad: ${alert.severity}`,
+		`Status: ${alert.state}`,
+		`Tystad: ${alert.silenced ? "ja" : "nej"}`,
+		`Inhiberad: ${alert.inhibited ? "ja" : "nej"}`,
+	];
+
+	if (alert.silenceIds.length) {
+		lines.push(`Tystnad-ID:n: ${alert.silenceIds.join(", ")}`);
+	}
+	if (alert.activeAt) lines.push(`Aktiv sedan: ${alert.activeAt}`);
+	if (alert.value) lines.push(`Värde: ${alert.value}`);
+	if (alert.summary) lines.push(`Sammanfattning: ${alert.summary}`);
+	if (alert.description) lines.push(`Beskrivning: ${alert.description}`);
+	if (alert.runbookUrl) lines.push(`Runbook: ${alert.runbookUrl}`);
+
+	const labels = Object.keys(alert.labels).sort((a, b) => a.localeCompare(b));
+	if (labels.length) {
+		lines.push("", "Labels:");
+		for (const key of labels) lines.push(`${key}=${alert.labels[key]}`);
+	}
+
+	const annotations = Object.keys(alert.annotations).sort((a, b) =>
+		a.localeCompare(b),
+	);
+	if (annotations.length) {
+		lines.push("", "Annotations:");
+		for (const key of annotations) {
+			lines.push(`${key}=${alert.annotations[key]}`);
+		}
+	}
+
+	return lines.join("\n");
+}
+
 const SEVERITY_ORDER: Record<AlertSeverity, number> = {
 	critical: 0,
 	warning: 1,

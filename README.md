@@ -159,7 +159,8 @@ firing/pending, sedan-när, tystade/inhiberade larm, aktiva tystnader och
 runbook-länkar. Källorna läses via Kubernetes service-proxy i namespace
 `kube-prometheus-stack`, så dashboardens ClusterRole behöver `services/proxy`
 (get) i prod - se `environments/base/cluster-role.yaml`. `severity=none`
-(Watchdog/InfoInhibitor) döljs som standard i vyn.
+(Watchdog/InfoInhibitor) döljs som standard i vyn. Samma data visas som en
+kompakt widget på startsidan (`HomeAlerts`) med statistik och topp 4 larm.
 
 ## DORA metrics (/dora)
 

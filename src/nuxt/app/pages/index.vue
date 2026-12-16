@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
 import {
+  HomeAlerts,
   HomeFluxStatus,
   HomePxeStatus,
   HomeTokenUsage,
@@ -24,6 +25,11 @@ const WIDGETS: HomeWidget[] = [
     id: 'uptime',
     title: 'System Status',
     component: HomeUptimeKuma
+  },
+  {
+    id: 'alerts',
+    title: 'Larm',
+    component: HomeAlerts
   },
   {
     id: 'flux',
