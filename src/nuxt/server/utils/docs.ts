@@ -8,8 +8,12 @@ import type {
 import {
 	buildNavItems,
 	buildPageMeta,
+	isDocsMarkdownPath,
+	isRootReadmePath,
+	isSafeNonDocsAssetPath,
 	parseFrontmatter,
 	renderMarkdown,
+	slugFromPath,
 	sortNavItems,
 	sortPages,
 } from "./docsMarkdown";
@@ -190,9 +194,7 @@ function docsMarkdownPaths(tree: GitHubTreeEntry[]): string[] {
 	return tree
 		.filter(
 			(entry) =>
-				entry.type === "blob"
-				&& entry.path.startsWith("docs/")
-				&& /\.(md|mdx)$/i.test(entry.path),
+				entry.type === "blob" && isDocsMarkdownPath(entry.path),
 		)
 		.map((entry) => entry.path);
 }
@@ -247,7 +249,7 @@ async function findRepository(repoInput: string): Promise<GitHubRepo | null> {
 	return repositories.find((repo) => repo.name.toLowerCase() === wanted) ?? null;
 }
 
-/** Alla repon som har en docs/-mapp med markdown-filer. */
+/** Alla repon som har dokumentation: docs/-mapp eller rot-README. */
 export function getDocsProjects(): Promise<DocsProjectSummary[]> {
 	return cached("docs:projects", async () => {
 		const repositories = await listRepositories();
@@ -284,6 +286,10 @@ function getRepoDocs(repoInput: string): Promise<RepoDocsData | null> {
 		const paths = docsMarkdownPaths(tree);
 		if (paths.length === 0) return null;
 
+		const hasDocsIndex = paths.some(
+			(path) => !isRootReadmePath(path) && slugFromPath(path) === "",
+		);
+
 		const contents = await mapLimit(paths, 6, async (path) => {
 			const raw = await githubText(
 				`/repos/${repo.full_name}/contents/${encodePath(path)}`,
@@ -297,7 +303,9 @@ function getRepoDocs(repoInput: string): Promise<RepoDocsData | null> {
 		for (const [path, raw] of contents) {
 			if (raw == null) continue;
 			markdown[path] = raw;
-			pages.push(buildPageMeta(path, raw));
+			pages.push(
+				buildPageMeta(path, raw, { rootReadmeIsIndex: !hasDocsIndex }),
+			);
 		}
 		if (pages.length === 0) return null;
 
@@ -339,7 +347,7 @@ export function getDocsNav(): Promise<DocsNavItem[]> {
 }
 
 /**
- * En renderad sida. Utan slug väljs docs/index.md (eller första sidan).
+ * En renderad sida. Utan slug väljs docs/index.md, rot-README eller första sidan.
  */
 export async function getDocsPage(
 	repoInput: string,
@@ -406,7 +414,9 @@ function normalizeDocsPath(input: string): string | null {
 		return null;
 	}
 	const normalized = segments.join("/");
-	if (!normalized.startsWith("docs/")) return null;
+	if (!normalized.startsWith("docs/") && !isSafeNonDocsAssetPath(normalized)) {
+		return null;
+	}
 	return normalized;
 }
 
@@ -416,8 +426,9 @@ function contentTypeFor(path: string): string {
 }
 
 /**
- * Rå fil (bild, HTML, PDF...) ur docs/-mappen. Bara docs/ är tillåtet -
- * endpointen ska inte kunna läsa godtyckliga filer ur repot.
+ * Rå fil (bild, HTML, PDF...) ur docs/-mappen eller en säker mediafil i
+ * repo-roten (t.ex. bilder som rot-README länkar till). Endpointen ska inte
+ * kunna läsa godtyckliga filer ur repot.
  */
 export async function getDocsFile(
 	repoInput: string,
@@ -428,6 +439,12 @@ export async function getDocsFile(
 
 	const repo = await findRepository(repoInput);
 	if (!repo) return null;
+
+	if (!path.startsWith("docs/")) {
+		const tree = await getTree(repo.full_name, repo.default_branch);
+		const entry = tree.find((item) => item.path === path);
+		if (!entry || entry.type !== "blob") return null;
+	}
 
 	const response = await githubFetch(
 		`/repos/${repo.full_name}/contents/${encodePath(path)}`,

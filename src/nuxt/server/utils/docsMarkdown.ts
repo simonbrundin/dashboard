@@ -52,11 +52,48 @@ export function slugify(text: string): string {
 		.replace(/^-+|-+$/g, "");
 }
 
+/** Sant om filen är repots rot-README (README.md eller README.mdx). */
+export function isRootReadmePath(path: string): boolean {
+	return /^readme\.(md|mdx)$/i.test(path);
+}
+
+/** Markdown som docs-vyn visar: docs/**\/*.md(x) och rotens README.md(x). */
+export function isDocsMarkdownPath(path: string): boolean {
+	if (!/\.(md|mdx)$/i.test(path)) return false;
+	return path.startsWith("docs/") || isRootReadmePath(path);
+}
+
+const SAFE_NON_DOCS_ASSET = /\.(png|jpe?g|gif|webp|avif|svg|mp4|webm|pdf)$/i;
+
 /**
- * Översätter en fil i docs/ till URL-sluggen under /docs/<repo>/.
- * docs/index.md blir tom sträng (projektets förstasida).
+ * Säker mediafil utanför docs/ som får proxas i docs-vyn (t.ex. bilder
+ * som rot-README länkar till). Bara säkra filändelser och inga dolda
+ * kataloger.
  */
-export function slugFromPath(path: string): string {
+export function isSafeNonDocsAssetPath(path: string): boolean {
+	if (!path || path.startsWith("/") || path.includes("\\")) return false;
+	const segments = path.split("/");
+	if (
+		segments.some(
+			(segment) =>
+				!segment || segment === "." || segment === ".." || segment.startsWith("."),
+		)
+	) {
+		return false;
+	}
+	return SAFE_NON_DOCS_ASSET.test(path);
+}
+
+/**
+ * Översätter en dokumentationsfil till URL-sluggen under /docs/<repo>/.
+ * docs/index.md blir tom sträng (projektets förstasida). Rot-README blir
+ * `readme`, eller tom sträng när den är projektets startsida (ingen docs/index).
+ */
+export function slugFromPath(
+	path: string,
+	options: { rootReadmeIsIndex?: boolean } = {},
+): string {
+	if (isRootReadmePath(path)) return options.rootReadmeIsIndex ? "" : "readme";
 	const withoutPrefix = path.replace(/^docs\//, "");
 	const withoutExt = withoutPrefix.replace(/\.(md|mdx)$/i, "");
 	if (withoutExt === "index") return "";
@@ -76,16 +113,21 @@ export function titleFromBody(body: string): string | null {
 	return match?.[1]?.trim() || null;
 }
 
-export function buildPageMeta(path: string, raw: string): DocsPageMeta {
+export function buildPageMeta(
+	path: string,
+	raw: string,
+	options: { rootReadmeIsIndex?: boolean } = {},
+): DocsPageMeta {
 	const { data, body } = parseFrontmatter(raw);
-	const slug = slugFromPath(path);
+	const slug = slugFromPath(path, options);
 	const order = Number(data.order);
+	const defaultOrder = isRootReadmePath(path) ? 0 : 99;
 
 	const meta: DocsPageMeta = {
 		path,
 		slug,
 		title: data.title || titleFromBody(body) || humanizeFilename(path),
-		order: Number.isFinite(order) && data.order ? order : 99,
+		order: Number.isFinite(order) && data.order ? order : defaultOrder,
 	};
 	if (data.description) meta.description = data.description;
 	if (data.group) meta.group = data.group;
@@ -148,6 +190,13 @@ export interface RenderContext {
 
 const EXTERNAL = /^[a-z][a-z0-9+.-]*:/i;
 
+function docsSlugForPath(path: string, knownSlugs?: Set<string>): string {
+	if (!isRootReadmePath(path)) return slugFromPath(path);
+	if (!knownSlugs || knownSlugs.has("readme")) return "readme";
+	if (knownSlugs.has("")) return "";
+	return "readme";
+}
+
 function isExternalLink(href: string): boolean {
 	return href.startsWith("#") || href.startsWith("//") || EXTERNAL.test(href);
 }
@@ -194,15 +243,20 @@ export function rewriteHref(href: string, ctx: RenderContext): string {
 
 	const lower = resolved.toLowerCase();
 	if (lower.endsWith(".md") || lower.endsWith(".mdx")) {
-		const slug = slugFromPath(resolved);
-		const known = ctx.knownSlugs ? ctx.knownSlugs.has(slug) : true;
-		if (resolved.startsWith("docs/") && known) {
-			return `/docs/${ctx.repo}${slug ? `/${slug}` : ""}${hash}`;
+		if (isDocsMarkdownPath(resolved)) {
+			const slug = docsSlugForPath(resolved, ctx.knownSlugs);
+			const known = ctx.knownSlugs ? ctx.knownSlugs.has(slug) : true;
+			if (known) {
+				return `/docs/${ctx.repo}${slug ? `/${slug}` : ""}${hash}`;
+			}
 		}
 		return `https://github.com/${ctx.fullName}/blob/${ctx.branch}/${resolved}${hash}`;
 	}
 
-	if (resolved.startsWith("docs/")) {
+	if (
+		resolved.startsWith("docs/") ||
+		isSafeNonDocsAssetPath(resolved)
+	) {
 		return `/api/docs/${ctx.repo}/file?path=${encodeURIComponent(resolved)}${hash}`;
 	}
 
@@ -210,15 +264,21 @@ export function rewriteHref(href: string, ctx: RenderContext): string {
 }
 
 /**
- * Bilder i docs/ proxas via dashboarden (privata repos kräver token).
- * Bilder utanför docs/ lämnas orörda.
+ * Bilder i docs/ och säkra mediafiler utanför docs/ (t.ex. bilder som
+ * rot-README länkar till) proxas via dashboarden - privata repos kräver token.
+ * Övriga bilder lämnas orörda.
  */
 export function rewriteImageSrc(src: string, ctx: RenderContext): string {
 	if (!src || isExternalLink(src)) return src;
 
 	const { path: target } = splitHash(src);
 	const resolved = resolveRepoPath(target, ctx.path);
-	if (!resolved || !resolved.startsWith("docs/")) return src;
+	if (
+		!resolved ||
+		(!resolved.startsWith("docs/") && !isSafeNonDocsAssetPath(resolved))
+	) {
+		return src;
+	}
 
 	return `/api/docs/${ctx.repo}/file?path=${encodeURIComponent(resolved)}`;
 }

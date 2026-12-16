@@ -7,7 +7,7 @@ useHead({
     {
       name: 'description',
       content:
-        'Dokumentation från alla projekt - markdown-filerna i varje repos docs/-mapp.',
+        'Dokumentation från alla projekt - docs/-mappen och rot-README i varje repo.',
     },
   ],
 })
@@ -42,8 +42,9 @@ const list = computed(() => projects.value ?? [])
       <div class="mx-auto w-full max-w-5xl p-4 sm:p-6 space-y-6">
         <div class="rounded-lg border border-default p-4 text-sm leading-6">
           <p class="text-muted">
-            Varje projekt har sin dokumentation som markdown-filer i
-            <code class="text-xs">docs/</code> i repot. Sidorna läses live från
+            Varje projekt har sin dokumentation i
+            <code class="text-xs">docs/</code> i repot och i rotens
+            <code class="text-xs">README.md</code> om den finns. Sidorna läses live från
             GitHub - en ny fil syns här så fort den är pushad, utan att
             dashboarden behöver byggas om. Sidor med <code class="text-xs">nav: true</code>
             i frontmatter visas även i sidomenyn.
@@ -62,11 +63,11 @@ const list = computed(() => projects.value ?? [])
 
         <div v-else-if="status === 'pending' && !projects" class="flex items-center justify-center py-12 text-muted">
           <UIcon name="i-lucide-loader-circle" class="mr-2 size-5 animate-spin" />
-          Letar efter docs/-mappar…
+          Letar efter dokumentation…
         </div>
 
         <div v-else-if="list.length === 0" class="py-12 text-center text-sm text-muted">
-          Inga repon med en <code class="text-xs">docs/</code>-mapp hittades.
+          Inga repon med dokumentation hittades.
         </div>
 
         <div v-else class="grid gap-4 sm:grid-cols-2">

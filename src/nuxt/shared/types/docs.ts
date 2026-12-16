@@ -1,5 +1,5 @@
 /**
- * Dokumentation som läses från varje repos `docs/`-mapp via GitHub.
+ * Dokumentation som läses från varje repos `docs/`-mapp och rot-README via GitHub.
  */
 
 export interface DocsHeading {
@@ -11,7 +11,7 @@ export interface DocsHeading {
 export interface DocsPageMeta {
 	/** Sökväg i repot, t.ex. "docs/development.md". */
 	path: string;
-	/** URL-del efter /docs/<repo>/, t.ex. "development" eller "design/design". Tom för docs/index.md. */
+	/** URL-del efter /docs/<repo>/, t.ex. "development" eller "design/design". Tom för docs/index.md och för rot-README när den är startsida. */
 	slug: string;
 	title: string;
 	description?: string;
