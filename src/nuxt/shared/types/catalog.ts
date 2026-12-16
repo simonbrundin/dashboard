@@ -63,6 +63,8 @@ export interface CatalogService {
 	icon: string;
 	namespace: string;
 	kustomization: string;
+	/** Kustomizationens spec.path i repot (normaliserad), t.ex. "environments/production". */
+	path: string;
 	repo: string | null;
 	repoUrl: string | null;
 	url: string | null;
@@ -122,4 +124,14 @@ export interface CatalogIconOption {
 	icon: string;
 	name: string;
 	collection: string;
+}
+
+/** Svar från katalogåtgärderna (POST /api/catalog/reconcile och /rollback). */
+export interface CatalogActionResult {
+	success: boolean;
+	message: string;
+	url?: string | null;
+	prNumber?: number | null;
+	branch?: string | null;
+	filesChanged?: number;
 }

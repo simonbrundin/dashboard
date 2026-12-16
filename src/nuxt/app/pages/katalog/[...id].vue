@@ -1,18 +1,22 @@
 <script setup lang="ts">
 import type {
+  CatalogActionResult,
   CatalogComponentType,
+  CatalogHistoryEntry,
   CatalogLifecycle,
   CatalogLinkKind,
   CatalogOverview,
   CatalogStatus,
 } from '#shared/types/catalog'
 import type { CatalogServiceDetail } from '#shared/types/catalogInsights'
+import { isFullCommitSha } from '#shared/utils/catalogActions'
 import {
   buildServiceDetail,
   catalogComponentPath,
 } from '#shared/utils/catalogInsights'
 
 const route = useRoute()
+const toast = useToast()
 
 const componentId = computed(() => {
   const param = route.params.id
@@ -132,6 +136,88 @@ function timeLabel(date?: string | null) {
   if (hours < 24) return `${hours} tim sedan`
   const days = Math.floor(hours / 24)
   return `${days} ${days === 1 ? 'dag' : 'dagar'} sedan`
+}
+
+const reconcilePending = ref(false)
+const confirmRollback = ref<CatalogHistoryEntry | null>(null)
+const rollbackPending = ref<string | null>(null)
+const rollbackResult = ref<CatalogActionResult | null>(null)
+
+function errorMessage(error: unknown): string {
+  const err = error as {
+    data?: { message?: string; statusMessage?: string }
+    message?: string
+  }
+  return err.data?.message ?? err.data?.statusMessage ?? err.message ?? 'Okänt fel'
+}
+
+async function runReconcile() {
+  const current = service.value
+  if (!current || reconcilePending.value) return
+  reconcilePending.value = true
+  try {
+    const result = await $fetch<CatalogActionResult>('/api/catalog/reconcile', {
+      method: 'POST',
+      body: { id: current.id },
+    })
+    toast.add({
+      title: 'Reconcile begärd',
+      description: result.message,
+      color: 'success',
+    })
+    await refresh()
+  } catch (error: unknown) {
+    toast.add({
+      title: 'Kunde inte begära reconcile',
+      description: errorMessage(error),
+      color: 'error',
+    })
+  } finally {
+    reconcilePending.value = false
+  }
+}
+
+function canRollback(entry: CatalogHistoryEntry): boolean {
+  const current = service.value
+  if (!current?.repo || !current.path) return false
+  return isFullCommitSha(entry.commit) && entry.commit !== current.commit
+}
+
+function openRollback(entry: CatalogHistoryEntry) {
+  if (rollbackPending.value !== null) return
+  confirmRollback.value = entry
+}
+
+function closeRollbackModal(open: boolean) {
+  if (!open && rollbackPending.value === null) confirmRollback.value = null
+}
+
+async function runRollback() {
+  const current = service.value
+  const target = confirmRollback.value
+  if (!current || !target || rollbackPending.value !== null) return
+  rollbackPending.value = target.commit
+  try {
+    const result = await $fetch<CatalogActionResult>('/api/catalog/rollback', {
+      method: 'POST',
+      body: { id: current.id, commit: target.commit },
+    })
+    rollbackResult.value = result
+    confirmRollback.value = null
+    toast.add({
+      title: result.url ? 'Rollback-PR skapad' : 'Rollback',
+      description: result.message,
+      color: 'success',
+    })
+  } catch (error: unknown) {
+    toast.add({
+      title: 'Kunde inte skapa rollback-PR',
+      description: errorMessage(error),
+      color: 'error',
+    })
+  } finally {
+    rollbackPending.value = null
+  }
 }
 </script>
 
@@ -312,6 +398,60 @@ variant="subtle">
           </div>
         </section>
 
+        <section>
+          <h2 class="text-lg font-medium mb-3">
+            Åtgärder
+          </h2>
+          <div class="flex flex-wrap items-center justify-between gap-3 p-4 rounded-lg border border-default">
+            <div class="min-w-0 flex-1">
+              <p class="text-sm font-medium text-highlighted">
+                Reconcile
+              </p>
+              <p class="text-xs text-muted">
+                Sätter Flux-annoteringen reconcile.fluxcd.io/requestedAt på kustomizationen
+                {{ service.kustomization }} så att den synkar om direkt i stället för att vänta på intervallet.
+              </p>
+            </div>
+            <UButton
+              icon="i-lucide-refresh-cw"
+              size="sm"
+              variant="subtle"
+              color="neutral"
+              :loading="reconcilePending"
+              @click="runReconcile"
+            >
+              Reconcile nu
+            </UButton>
+          </div>
+
+          <div
+            v-if="rollbackResult"
+            class="mt-3 flex flex-wrap items-center justify-between gap-3 p-3 rounded-lg border border-default"
+          >
+            <div class="flex items-center gap-2 min-w-0">
+              <UIcon name="i-lucide-circle-check" class="size-4 text-success shrink-0" />
+              <span class="text-sm truncate">{{ rollbackResult.message }}</span>
+            </div>
+            <UButton
+              v-if="rollbackResult.url"
+              :to="rollbackResult.url"
+              target="_blank"
+              size="sm"
+              variant="subtle"
+              color="neutral"
+              icon="i-simple-icons-github"
+            >
+              Öppna PR{{ rollbackResult.prNumber ? ` #${rollbackResult.prNumber}` : '' }}
+            </UButton>
+          </div>
+
+          <p v-if="service.repo && service.path" class="text-xs text-muted mt-3">
+            Rollback öppnar en PR i tjänstens repo som återställer filerna under
+            <code class="text-xs">{{ service.path }}/</code> till vald revision i historiken.
+            Inget ändras i klustret förrän PR:en mergas.
+          </p>
+        </section>
+
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <section>
             <h2 class="text-lg font-medium mb-3">
@@ -408,9 +548,22 @@ variant="subtle">
                   · {{ entry.status }}
                 </span>
               </div>
-              <span class="text-xs text-muted">
-                {{ timeLabel(entry.reconciledAt) }}
-              </span>
+              <div class="flex items-center gap-2 shrink-0">
+                <span class="text-xs text-muted">
+                  {{ timeLabel(entry.reconciledAt) }}
+                </span>
+                <UButton
+                  v-if="canRollback(entry)"
+                  size="xs"
+                  variant="subtle"
+                  color="neutral"
+                  icon="i-lucide-rotate-ccw"
+                  :loading="rollbackPending === entry.commit"
+                  @click="openRollback(entry)"
+                >
+                  Rulla tillbaka
+                </UButton>
+              </div>
             </div>
           </div>
         </section>
@@ -538,6 +691,47 @@ variant="subtle">
           </div>
         </section>
       </div>
+
+      <UModal
+        :open="confirmRollback !== null"
+        :title="`Rulla tillbaka ${service?.name ?? ''}?`"
+        :description="confirmRollback && service ? `Öppnar en PR i ${service.repo} som återställer ${service.path}/ till revision ${shortSha(confirmRollback.commit)}. Inget deployas förrän PR:en mergas.` : undefined"
+        @update:open="closeRollbackModal"
+      >
+        <template #body>
+          <div v-if="confirmRollback" class="space-y-2 text-sm">
+            <p>
+              Revisionen <code class="text-xs">{{ shortSha(confirmRollback.commit) }}</code>
+              <span v-if="confirmRollback.reconciledAt"> · {{ timeLabel(confirmRollback.reconciledAt) }}</span>
+              <span v-if="confirmRollback.status"> · {{ confirmRollback.status }}</span>
+            </p>
+            <p class="text-muted">
+              Filerna under <code class="text-xs">{{ service?.path }}/</code> i
+              <code class="text-xs">{{ service?.repo }}</code> återställs i en ny PR-gren.
+              Dashboarden skriver inget till klustret - du granskar och mergar PR:en själv.
+            </p>
+          </div>
+        </template>
+        <template #footer>
+          <div class="flex justify-end gap-2 w-full">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              :disabled="rollbackPending !== null"
+              @click="confirmRollback = null"
+            >
+              Avbryt
+            </UButton>
+            <UButton
+              icon="i-lucide-rotate-ccw"
+              :loading="rollbackPending !== null"
+              @click="runRollback"
+            >
+              Öppna rollback-PR
+            </UButton>
+          </div>
+        </template>
+      </UModal>
     </template>
   </UDashboardPanel>
 </template>

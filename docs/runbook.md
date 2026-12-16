@@ -50,6 +50,12 @@ image-digest i `environments/production/patches/deployment.yaml` (eller
 `git revert` på bot-committen). Merga till `main` så att Flux applicerar den.
 Ingen manuell `kubectl`-ändring behövs - Flux äger resurserna.
 
+Dashboardens tjänstedetalj (`/katalog/flux-system/dashboard`) har samma sak
+som knapp: **Rulla tillbaka** på en revision i Flux-historiken öppnar en PR
+som återställer hela `environments/production` till den revisionen. Inget
+deployas förrän PR:en mergas. **Reconcile nu** sätter Flux-annoteringen
+`reconcile.fluxcd.io/requestedAt` på kustomizationen.
+
 ## Databas och backup
 
 - CloudNativePG-kluster `dashboard-db` i namespace `dashboard`, 3 instanser

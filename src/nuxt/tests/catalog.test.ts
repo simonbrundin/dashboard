@@ -136,6 +136,7 @@ test('bygger en tjänst av Flux, Kubernetes och GitHub', () => {
   assert.deepEqual(service.tags, ['dashboard', 'homelab'])
   assert.equal(service.namespace, 'dashboard')
   assert.equal(service.kustomization, 'dashboard')
+  assert.equal(service.path, 'environments/production')
   assert.equal(service.repo, 'simonbrundin/dashboard')
   assert.equal(service.repoUrl, 'https://github.com/simonbrundin/dashboard')
   assert.equal(service.url, 'https://dashboard.simonbrundin.com')
@@ -490,6 +491,7 @@ test('plattformskustomizationer blir platform och tar inte med kluster-workloads
   assert.equal(bootstrap.icon, 'i-lucide-server')
   assert.equal(bootstrap.system, 'platform')
   assert.equal(bootstrap.owner, 'platform')
+  assert.equal(bootstrap.path, 'infrastructure-flux/operators')
   assert.equal(bootstrap.healthy, true)
   assert.equal(bootstrap.workloads, null)
 

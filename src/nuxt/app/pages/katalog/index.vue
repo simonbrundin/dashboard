@@ -6,6 +6,7 @@ import type {
   CatalogOverview,
   CatalogStatus,
 } from '#shared/types/catalog'
+import { catalogComponentPath } from '#shared/utils/catalogInsights'
 
 useHead({
   title: 'Katalog | Dashboard',
@@ -357,9 +358,14 @@ async function saveIcon(icon: string | null) {
           >
             Rensa filter
           </UButton>
-          <span class="text-sm text-muted ml-auto">
-            {{ filteredServices.length }} av {{ data?.services.length ?? 0 }} tjänster
-          </span>
+          <div class="flex items-center gap-3 ml-auto">
+            <span class="text-sm text-muted">
+              {{ filteredServices.length }} av {{ data?.services.length ?? 0 }} tjänster
+            </span>
+            <UButton to="/katalog/skapa" icon="i-lucide-plus" size="sm">
+              Skapa tjänst
+            </UButton>
+          </div>
         </div>
 
         <section>
@@ -400,7 +406,13 @@ async function saveIcon(icon: string | null) {
                   <div class="min-w-0">
                     <div class="flex flex-wrap items-center gap-2">
                       <h3 class="font-medium text-highlighted">
-                        {{ service.name }}
+                        <NuxtLink
+                          :to="catalogComponentPath(service.id)"
+                          class="hover:underline"
+                          :title="`Öppna tjänstesidan för ${service.name}`"
+                        >
+                          {{ service.name }}
+                        </NuxtLink>
                       </h3>
                       <UBadge
                         :color="lifecycleColor(service.lifecycle)"
@@ -533,9 +545,17 @@ async function saveIcon(icon: string | null) {
               </div>
 
               <div
-                v-if="service.links.length"
                 class="flex flex-wrap items-center gap-2 pt-3 border-t border-default mt-auto"
               >
+                <UButton
+                  :to="catalogComponentPath(service.id)"
+                  size="xs"
+                  variant="subtle"
+                  color="primary"
+                  icon="i-lucide-arrow-right"
+                >
+                  Tjänstesida
+                </UButton>
                 <UButton
                   v-for="link in service.links"
                   :key="link.url"
@@ -655,6 +675,14 @@ async function saveIcon(icon: string | null) {
                 <span>{{ repository.owner }}</span>
                 <span>·</span>
                 <span>{{ timeLabel(repository.pushedAt) }}</span>
+                <UButton
+                  :to="catalogComponentPath(repository.id)"
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  icon="i-lucide-arrow-right"
+                  :aria-label="`Öppna komponentsidan för ${repository.name}`"
+                />
                 <UButton
                   v-for="link in repository.links"
                   :key="link.url"

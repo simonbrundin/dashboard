@@ -42,6 +42,12 @@ const baseLinks: NavigationMenuItem[] = [
     icon: 'i-lucide-library-big',
     children: [
       {
+        label: 'Skapa tjänst',
+        icon: 'i-lucide-plus',
+        to: '/katalog/skapa',
+        onSelect: close
+      },
+      {
         label: 'Alla tjänster',
         icon: 'i-lucide-library-big',
         to: '/katalog',

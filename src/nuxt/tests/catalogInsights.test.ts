@@ -35,6 +35,7 @@ function service(
     icon: 'i-lucide-box',
     namespace: overrides.name,
     kustomization: overrides.name,
+    path: 'environments/production',
     repo: null,
     repoUrl: null,
     url: null,

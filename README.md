@@ -150,6 +150,56 @@ live-data från `/api/catalog`:
   krävs läsrätt på `policyreports.wgpolicyk8s.io` i
   `environments/base/cluster-role.yaml`.
 
+### Åtgärder (Actions)
+
+Tjänstedetaljen `/katalog/<id>` har två skrivande åtgärder ovanpå katalogens
+live-data:
+
+- **Reconcile nu** - sätter Flux standard-annotering
+  `reconcile.fluxcd.io/requestedAt` på kustomizationen (`POST
+  /api/catalog/reconcile`), så att Flux synkar om direkt i stället för att
+  vänta på intervallet. Annotationen är bara en tidsstämpel - ingen
+  konfiguration ändras. Kräver `patch` på kustomizations i
+  `environments/base/cluster-role.yaml`.
+- **Rulla tillbaka** på en revision i Flux-historiken - öppnar en PR i
+  tjänstens repo som återställer filerna under kustomizationens `spec.path`
+  till innehållet vid den valda commiten (`POST /api/catalog/rollback`).
+  Dashboarden skriver aldrig till klustret: inget deployas förrän PR:en
+  mergas, och PR:en/Git-historiken är spårbarheten. Grennamnet är stabilt per
+  tjänst och revision (`bot/rollback-<tjänst>-<sha7>`) så att ett nytt klick
+  återanvänder en redan öppen PR. Åtgärden kräver att `NUXT_GITHUB_TOKEN` har
+  Contents: write och Pull requests: write för repot (samma fine-grained
+  token "GitHub - Lokalt gh" används i dev och prod).
+- Åtgärderna visas bara för tjänster i katalogen (Flux-kustomizationer), inte
+  för fristående repo-komponenter. Rollback kräver att tjänsten har en
+  GitHub-källa och en `spec.path` i repot.
+
+### Skapa tjänst (Golden Path)
+
+Sidan `/katalog/skapa` (Katalog -> Skapa tjänst) skapar en ny tjänst från
+mallen `repo-template` enligt IDP Software Templates:
+
+- Formuläret tar namn, beskrivning, domän (standard `<namn>.simonbrundin.com`),
+  tier och synlighet. **Förhandsgranska** visar vilka filer i det nya repot och
+  i infrastructure-PR:en som ändras innan något skapas.
+- **Skapa tjänst** skapar repot via GitHub API:et med ett första commit på
+  `main` och öppnar en PR i `infrastructure` (gren `bot/golden-path-<namn>`).
+  Inget skrivs till klustret; Flux applicerar först när PR:en mergas.
+- Mallen kopieras till det nya repot: alla förekomster av `repo-template` byts
+  mot tjänstenamnet (App-resursen i `environments/prod/app.yaml`, image-prefix,
+  namespace, ConfigMap-namn m.m.). `environments/prod/secrets/` får även en
+  SOPS-krypterad `db-backup.enc.yaml` som återanvänder dashboardens R2-nyckel
+  (samma som övriga appar) och listas i `secrets/kustomization.yaml`.
+- Infrastructure-PR:en lägger till `infrastructure-flux/apps/<namn>/`
+  (GitRepository, Flux-kustomization med annotationer och kustomization.yaml)
+  samt uppdaterar `infrastructure-flux/apps/kustomization.yaml`.
+
+Krav: `NUXT_GITHUB_TOKEN` behöver Repository creation, Contents (write),
+Workflows (write) och Pull requests (write) - annars kan varken repot,
+`.github/workflows`-filerna eller PR:en skapas. Det lokala tokenet "GitHub -
+Lokalt gh" har alla fyra. Vänta på att CI i det nya repot byggt images och
+uppdaterat `environments/prod/app.yaml` innan infrastructure-PR:en mergas.
+
 Sidan `/status` samlar Uptime Kuma-monitorer, Flux-avvikelser och degraderade
 tjänster. Den globala sökningen (Ctrl/Cmd-K) hämtar dessutom tjänster,
 komponenter, dokumentation, öppna PR:er, deployments och monitorer.

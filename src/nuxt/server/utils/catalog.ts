@@ -27,6 +27,7 @@ import {
 	type RouteItem,
 } from "./delivery";
 import { getConditionStatus, type FluxCondition } from "./flux";
+import { normalizeKustomizationPath } from "#shared/utils/catalogActions";
 
 const META_PREFIX = "idp.simonbrundin.com";
 
@@ -591,6 +592,7 @@ export function buildCatalog(sources: CatalogSources): CatalogOverview {
 			icon,
 			namespace,
 			kustomization: name,
+			path: normalizeKustomizationPath(kustomization.spec?.path),
 			repo: repoFullName,
 			repoUrl,
 			url,

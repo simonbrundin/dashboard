@@ -15,10 +15,19 @@ export interface GitHubFetchResult<T> {
 	status?: number;
 }
 
-/** Som githubJson men behåller felorsaken så anroparen kan visa den. */
-export async function githubFetch<T>(
+export interface GitHubRequestOptions {
+	query?: Record<string, string | number | undefined>;
+	body?: Record<string, unknown>;
+}
+
+/**
+ * GitHub-anrop med valfri HTTP-metod. Skrivande anrop (POST/PUT/PATCH/DELETE)
+ * används av katalogåtgärderna för att skapa rollback-PR:er.
+ */
+export async function githubRequest<T>(
+	method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
 	path: string,
-	query?: Record<string, string | number | undefined>,
+	options: GitHubRequestOptions = {},
 ): Promise<GitHubFetchResult<T>> {
 	const config = useRuntimeConfig();
 
@@ -33,8 +42,10 @@ export async function githubFetch<T>(
 
 	try {
 		const data = await $fetch<T>(`https://api.github.com${path}`, {
+			method,
 			headers,
-			query,
+			query: options.query,
+			body: options.body,
 		});
 		return { data };
 	} catch (error: unknown) {
@@ -45,7 +56,15 @@ export async function githubFetch<T>(
 		};
 		const detail = err.data?.message ?? err.message ?? "okänt fel";
 		const errorMessage = err.statusCode ? `${err.statusCode} ${detail}` : detail;
-		console.error(`GitHub ${path} failed: ${errorMessage}`);
+		console.error(`GitHub ${method} ${path} failed: ${errorMessage}`);
 		return { data: null, error: errorMessage, status: err.statusCode };
 	}
+}
+
+/** Som githubJson men behåller felorsaken så anroparen kan visa den. */
+export async function githubFetch<T>(
+	path: string,
+	query?: Record<string, string | number | undefined>,
+): Promise<GitHubFetchResult<T>> {
+	return githubRequest<T>("GET", path, { query });
 }
