@@ -70,6 +70,16 @@ const alertmanagerPayload = [
     startsAt: '2026-12-16T03:00:00Z',
     status: { state: 'active', silencedBy: [], inhibitedBy: ['inhibit-1'] },
   },
+  {
+    labels: {
+      alertname: 'Watchdog',
+      severity: 'none',
+      prometheus: 'kube-prometheus-stack/kube-prometheus-stack-prometheus',
+    },
+    annotations: { summary: 'Always firing.' },
+    startsAt: '2026-12-07T13:58:13Z',
+    status: { state: 'active', silencedBy: [], inhibitedBy: [] },
+  },
 ]
 
 test('tolkar Prometheus-larm och normaliserar allvarlighetsgrad', () => {
@@ -100,7 +110,7 @@ test('tolkar Prometheus-larm och normaliserar allvarlighetsgrad', () => {
 
 test('tolkar Alertmanager-larm och silences', () => {
   const amAlerts = parseAlertmanagerAlerts(alertmanagerPayload)
-  assert.equal(amAlerts.length, 2)
+  assert.equal(amAlerts.length, 3)
   assert.deepEqual(amAlerts[0]?.silencedBy, ['silence-1'])
   assert.equal(amAlerts[1]?.inhibitedBy[0], 'inhibit-1')
 
@@ -160,6 +170,9 @@ test('sätter ihop Prometheus- och Alertmanager-larm utan dubbletter', () => {
   assert.equal(only.inhibited, true)
   assert.equal(only.activeAt, '2026-12-16T03:00:00Z')
   assert.equal(only.summary, 'Bara i Alertmanager.')
+
+  const watchdogs = merged.filter(alert => alert.alertname === 'Watchdog')
+  assert.equal(watchdogs.length, 1)
 })
 
 test('summerar och sorterar larm', () => {

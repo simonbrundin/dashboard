@@ -158,17 +158,37 @@ export function mergeAlerts(
 	prometheusAlerts: readonly AlertItem[],
 	alertmanagerAlerts: readonly AlertmanagerAlert[],
 ): AlertItem[] {
-	const bySignature = new Map<string, AlertmanagerAlert>();
+	const bySignature = new Map<string, AlertmanagerAlert[]>();
 	for (const alert of alertmanagerAlerts) {
-		bySignature.set(alertLabelSignature(alert.labels), alert);
+		const signature = alertLabelSignature(alert.labels);
+		const existing = bySignature.get(signature) ?? [];
+		existing.push(alert);
+		bySignature.set(signature, existing);
 	}
+	const usedAlertmanager = new Set<AlertmanagerAlert>();
+	const findAlertmanagerMatch = (
+		alert: AlertItem,
+	): AlertmanagerAlert | undefined => {
+		const exact = bySignature
+			.get(alertLabelSignature(alert.labels))
+			?.find(candidate => !usedAlertmanager.has(candidate));
+		if (exact) return exact;
+		// Alertmanager får externa labels från Prometheus (t.ex. prometheus=...)
+		// som saknas i Prometheus /api/v1/alerts.
+		const labels = Object.entries(alert.labels);
+		return alertmanagerAlerts.find(candidate =>
+			!usedAlertmanager.has(candidate)
+			&& labels.every(([key, value]) => candidate.labels[key] === value),
+		);
+	};
 
 	const merged: AlertItem[] = [];
 	const seen = new Set<string>();
 
 	for (const alert of prometheusAlerts) {
 		const signature = alertLabelSignature(alert.labels);
-		const fromAlertmanager = bySignature.get(signature);
+		const fromAlertmanager = findAlertmanagerMatch(alert);
+		if (fromAlertmanager) usedAlertmanager.add(fromAlertmanager);
 		seen.add(signature);
 		merged.push({
 			...alert,
@@ -179,6 +199,7 @@ export function mergeAlerts(
 	}
 
 	for (const alert of alertmanagerAlerts) {
+		if (usedAlertmanager.has(alert)) continue;
 		const signature = alertLabelSignature(alert.labels);
 		if (seen.has(signature)) continue;
 		seen.add(signature);
