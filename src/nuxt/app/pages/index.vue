@@ -6,6 +6,7 @@ import {
   HomeCatalogHealth,
   HomeDiskStatus,
   HomeFluxStatus,
+  HomeOpenPrs,
   HomePxeStatus,
   HomeTokenUsage,
   HomeUptimeKuma,
@@ -39,6 +40,12 @@ const WIDGETS: HomeWidget[] = [
     id: 'alerts',
     title: 'Larm',
     component: HomeAlerts
+  },
+  {
+    id: 'prs',
+    title: 'Öppna PR:er',
+    component: HomeOpenPrs,
+    clientOnly: true
   },
   {
     id: 'catalog',

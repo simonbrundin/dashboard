@@ -21,6 +21,10 @@ import {
 } from "../utils/delivery";
 import { githubJson } from "../utils/github";
 import { kubectlJson } from "../utils/kubectl";
+import {
+	fetchPullRequestsFromSearch,
+	type SearchPullRequest,
+} from "../utils/pullRequests";
 
 // Leveransvyn samlar data från tre källor:
 //   - Flux (kustomizations + gitrepositories) -> vad som kör i produktion
@@ -73,18 +77,6 @@ interface DeploymentItem {
 interface HttpRouteItem {
 	metadata: { name: string; namespace: string };
 	spec?: { hostnames?: string[] };
-}
-
-interface SearchItem {
-	number: number;
-	title: string;
-	html_url: string;
-	repository_url: string;
-	user?: { login?: string };
-	created_at: string;
-	updated_at: string;
-	draft?: boolean;
-	pull_request?: { merged_at?: string | null };
 }
 
 interface PullRequestDetail {
@@ -154,11 +146,6 @@ function getConditionStatus(conditions: FluxCondition[] = []): FluxResourceStatu
 	}
 
 	return "NotReady";
-}
-
-function repoNameFromApiUrl(apiUrl: string): string {
-	const [, repo] = apiUrl.split("/repos/");
-	return repo ?? apiUrl;
 }
 
 async function fetchApplications(
@@ -340,34 +327,20 @@ async function fetchRepositories(): Promise<RepositoryBase[]> {
 	}));
 }
 
-async function fetchPullRequests(
-	state: "open" | "merged",
-): Promise<DeliveryPullRequest[]> {
-	const config = useRuntimeConfig();
-	const username = config.githubUsername || "simonbrundin";
-
-	// Sök-API:t har max 100 träffar per sida - 67 öppna PR:er ryms.
-	// Bara de senast mergade behövs, så där räcker färre.
-	const result = await githubJson<{ items?: SearchItem[] }>("/search/issues", {
-		q: `is:pr is:${state} user:${username}`,
-		sort: "updated",
-		order: "desc",
-		per_page: state === "open" ? 100 : 30,
-	});
-
-	return (result?.items ?? []).map((item) => ({
-		repo: repoNameFromApiUrl(item.repository_url),
-		number: item.number,
-		title: item.title,
-		author: item.user?.login ?? "unknown",
-		url: item.html_url,
+function asDeliveryPullRequest(pull: SearchPullRequest): DeliveryPullRequest {
+	return {
+		repo: pull.repo,
+		number: pull.number,
+		title: pull.title,
+		author: pull.author,
+		url: pull.url,
 		branch: null,
 		commit: null,
-		draft: item.draft ?? false,
-		createdAt: item.created_at,
-		updatedAt: item.updated_at,
-		mergedAt: item.pull_request?.merged_at ?? null,
-	}));
+		draft: pull.draft,
+		createdAt: pull.createdAt,
+		updatedAt: pull.updatedAt,
+		mergedAt: pull.mergedAt,
+	};
 }
 
 export default defineCachedEventHandler(
@@ -377,10 +350,12 @@ export default defineCachedEventHandler(
 				"get httproutes.gateway.networking.k8s.io -A -o json".split(" "),
 			))?.items ?? [];
 
-		const [openPullRequests, mergedPullRequests] = await Promise.all([
-			fetchPullRequests("open"),
-			fetchPullRequests("merged"),
+		const [openPrResult, mergedPrResult] = await Promise.all([
+			fetchPullRequestsFromSearch("open"),
+			fetchPullRequestsFromSearch("merged"),
 		]);
+		const openPullRequests = (openPrResult.data ?? []).map(asDeliveryPullRequest);
+		const mergedPullRequests = (mergedPrResult.data ?? []).map(asDeliveryPullRequest);
 
 		const [{ applications, deployments }, environments, repositoryBases] =
 			await Promise.all([
