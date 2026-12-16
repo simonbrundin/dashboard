@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  createPicokvmAutologinToken,
   extractPicokvmAuthToken,
   KvmUpstreamError,
   loginPicokvm,
   parseKvmActivePort,
   parseKvmPorts,
   parseKvmSwitchResult,
+  verifyPicokvmAutologinToken,
 } from '../server/utils/kvm.ts'
 
 test('parseKvmPorts sorterar på port och hoppar över ogiltiga värden', () => {
@@ -99,4 +101,17 @@ test('loginPicokvm kastar KvmUpstreamError vid HTTP-fel', async () => {
     () => loginPicokvm('http://10.10.10.81', 'pw', fetchImpl),
     KvmUpstreamError,
   )
+})
+
+test('autologin-token verifieras, avvisar manipulerade och utgångna tokens', () => {
+  const secret = 'hemligt'
+  const now = 1_700_000_000_000
+  const token = createPicokvmAutologinToken(secret, now, 60_000)
+
+  assert.equal(verifyPicokvmAutologinToken(token, secret, now + 1), true)
+  assert.equal(verifyPicokvmAutologinToken(token, secret, now + 60_001), false)
+  assert.equal(verifyPicokvmAutologinToken(token, 'annan', now), false)
+  assert.equal(verifyPicokvmAutologinToken(`${token}x`, secret, now), false)
+  assert.equal(verifyPicokvmAutologinToken('slöjd', secret, now), false)
+  assert.equal(verifyPicokvmAutologinToken(token, '', now), false)
 })

@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import type { KvmComputer, KvmComputersResponse, KvmSwitchResponse } from '#shared/types/kvm'
+import type {
+  KvmAutologinTokenResponse,
+  KvmComputer,
+  KvmComputersResponse,
+  KvmSwitchResponse,
+} from '#shared/types/kvm'
 import type { PortalRole } from '#shared/types/portalAudit'
 
 interface PortalMe {
@@ -32,6 +37,26 @@ const switching = ref<string | null>(null)
 const refreshing = ref(false)
 const actionError = ref<string | null>(null)
 const toast = useToast()
+const iframeSrc = ref<string | null>(null)
+
+async function loadScreen() {
+  actionError.value = null
+  iframeSrc.value = null
+  try {
+    const response = await $fetch<KvmAutologinTokenResponse>('/api/kvm/autologin-token')
+    if (!response.ok || !response.token) {
+      throw new Error(response.error || 'Kunde inte hamta autologin-token')
+    }
+    const sep = picokvmUrl.value.includes('?') ? '&' : '?'
+    iframeSrc.value = `${picokvmUrl.value}${sep}t=${encodeURIComponent(response.token)}`
+  } catch (err) {
+    actionError.value = errorText(err)
+  }
+}
+onMounted(() => {
+  void loadScreen()
+})
+
 async function refreshComputers() {
   refreshing.value = true
   try {
@@ -152,7 +177,8 @@ async function switchTo(computer: KvmComputer) {
           </section>
           <div class="relative min-h-0 flex-1 bg-black">
             <iframe
-              :src="picokvmUrl"
+              v-if="iframeSrc"
+              :src="iframeSrc"
               title="PicoKVM"
               allow="clipboard-read; clipboard-write; fullscreen"
               class="absolute inset-0 h-full w-full border-0"
