@@ -40,7 +40,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: ./src/nuxt
-          file: Dockerfile
+          file: src/nuxt/Dockerfile
           platforms: linux/amd64
           push: true
           tags: ghcr.io/simonbrundin/dashboard:${{ github.sha }}-amd64
@@ -71,7 +71,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: ./src/nuxt
-          file: Dockerfile
+          file: src/nuxt/Dockerfile
           platforms: linux/arm64
           push: true
           tags: ghcr.io/simonbrundin/dashboard:${{ github.sha }}-arm64
