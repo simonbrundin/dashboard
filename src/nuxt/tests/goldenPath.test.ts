@@ -8,6 +8,7 @@ import {
   defaultServiceDomain,
   enableBackupSecretInKustomization,
   hasInfrastructureApp,
+  oidcClientSecretName,
   parseGoldenPathInput,
   addBackupSecretRenamePatch,
   validateServiceDomain,
@@ -21,6 +22,9 @@ function input(overrides: Partial<GoldenPathInput> = {}): GoldenPathInput {
     domain: 'min-tjanst.simonbrundin.com',
     tier: 3,
     private: true,
+    oidc: false,
+    oidcClientId: '',
+    publicPaths: [],
     ...overrides,
   }
 }
@@ -65,6 +69,9 @@ test('parseGoldenPathInput fyller i standardvärden och normaliserar', () => {
     domain: 'min-tjanst.simonbrundin.com',
     tier: 3,
     private: true,
+    oidc: false,
+    oidcClientId: '',
+    publicPaths: [],
   })
 
   const custom = parseGoldenPathInput({
@@ -147,6 +154,114 @@ test('applyTemplateContent byter mallnamn och sätter domän i app.yaml', () => 
     }),
     'name = "annat"',
   )
+})
+
+test('parseGoldenPathInput hanterar OIDC-skydd och publika undantag', () => {
+  assert.equal(oidcClientSecretName('kaffe'), 'kaffe-oidc-client')
+  const oidc = parseGoldenPathInput({
+    name: 'min-tjanst',
+    oidc: true,
+    oidcClientId: ' 404080202956671959 ',
+    publicPaths: '/publik/\n/om-oss, /_nuxt\n/publik',
+  })
+  assert.equal(oidc.ok, true)
+  if (!oidc.ok) return
+  assert.equal(oidc.input.oidc, true)
+  assert.equal(oidc.input.oidcClientId, '404080202956671959')
+  assert.deepEqual(oidc.input.publicPaths, ['/publik', '/om-oss'])
+
+  const arrayPaths = parseGoldenPathInput({
+    name: 'min-tjanst',
+    oidc: true,
+    oidcClientId: '123456',
+    publicPaths: ['/publik', '/favicon.ico', '/publik'],
+  })
+  assert.equal(arrayPaths.ok, true)
+  if (!arrayPaths.ok) return
+  assert.deepEqual(arrayPaths.input.publicPaths, ['/publik'])
+
+  const wholeDomain = parseGoldenPathInput({
+    name: 'min-tjanst',
+    oidc: true,
+    oidcClientId: '123456',
+  })
+  assert.equal(wholeDomain.ok, true)
+  if (!wholeDomain.ok) return
+  assert.deepEqual(wholeDomain.input.publicPaths, [])
+})
+
+test('parseGoldenPathInput avvisar ogiltiga OIDC-fält', () => {
+  const cases: Array<[Record<string, unknown>, RegExp]> = [
+    [{ name: 'min-tjanst', oidc: true }, /clientID krävs/],
+    [{ name: 'min-tjanst', oidc: true, oidcClientId: 'abc' }, /numeriska/],
+    [
+      { name: 'min-tjanst', oidc: true, oidcClientId: '123456', publicPaths: 'publik' },
+      /börjar med \//,
+    ],
+    [
+      { name: 'min-tjanst', oidc: true, oidcClientId: '123456', publicPaths: '/' },
+      /gör hela domänen publik/,
+    ],
+    [
+      { name: 'min-tjanst', oidc: false, publicPaths: '/publik' },
+      /kräver att Zitadel-skydd är påslaget/,
+    ],
+    [
+      { name: 'min-tjanst', oidc: true, oidcClientId: '123456', publicPaths: '/a?b' },
+      /Ogiltig sökväg/,
+    ],
+  ]
+
+  for (const [raw, pattern] of cases) {
+    const result = parseGoldenPathInput(raw)
+    assert.equal(result.ok, false)
+    if (!result.ok) assert.match(result.message, pattern)
+  }
+})
+
+test('applyTemplateContent lägger till spec.oidc med publicPaths i app.yaml', () => {
+  const template = [
+    'metadata:',
+    '  name: repo-template',
+    '  namespace: repo-template',
+    'spec:',
+    '  domain: repo-template.simonbrundin.com',
+    '  images:',
+    '    nuxt: ghcr.io/simonbrundin/repo-template-nuxt-app:main',
+    '    api: ghcr.io/simonbrundin/repo-template-rust-api:main',
+    '',
+  ].join('\n')
+
+  const rendered = applyTemplateContent('environments/prod/app.yaml', template, {
+    name: 'kaffe',
+    domain: 'kaffe.example.com',
+    oidc: true,
+    oidcClientId: '404080202956671959',
+    publicPaths: ['/publik'],
+  })
+  assert.match(rendered, /name: kaffe/)
+  assert.match(rendered, /domain: kaffe\.example\.com/)
+  assert.match(rendered, /\n {2}oidc:\n/)
+  assert.match(rendered, /clientID: "404080202956671959"/)
+  assert.match(rendered, /clientSecretName: kaffe-oidc-client/)
+  assert.match(rendered, /publicPaths:\n {6}- "\/publik"/)
+  assert.equal(rendered.includes('repo-template'), false)
+
+  const withoutExceptions = applyTemplateContent('environments/prod/app.yaml', template, {
+    name: 'kaffe',
+    domain: 'kaffe.example.com',
+    oidc: true,
+    oidcClientId: '123456',
+    publicPaths: [],
+  })
+  assert.match(withoutExceptions, /clientID: "123456"/)
+  assert.equal(withoutExceptions.includes('publicPaths'), false)
+
+  const publicTemplate = applyTemplateContent('environments/prod/app.yaml', template, {
+    name: 'kaffe',
+    domain: 'kaffe.example.com',
+  })
+  assert.equal(publicTemplate.includes('oidc'), false)
 })
 
 test('buildInfrastructureFiles bygger gitrepository, kustomization och app-kustomization', () => {

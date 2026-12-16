@@ -213,8 +213,14 @@ Sidan `/katalog/skapa` (Katalog -> Skapa tjänst) skapar en ny tjänst från
 mallen `repo-template` enligt IDP Software Templates:
 
 - Formuläret tar namn, beskrivning, domän (standard `<namn>.simonbrundin.com`),
-  tier och synlighet. **Förhandsgranska** visar vilka filer i det nya repot och
-  i infrastructure-PR:en som ändras innan något skapas.
+  tier, synlighet samt Zitadel-skydd: en checkbox för att göra domänen
+  inloggningsskyddad (`spec.oidc` i App-resursen) och ett fält för publika
+  undantag (`spec.oidc.publicPaths`, en sökväg per rad, t.ex. `/publik`).
+  Undantagen får en egen publik HTTPRoute `app-public` medan resten av
+  domänen kräver Zitadel-inloggning; `/_nuxt`, `/fonts`, `/images` och
+  `/favicon.ico` blir alltid publika via den routen. **Förhandsgranska** visar
+  vilka filer i det nya repot och i infrastructure-PR:en som ändras innan
+  något skapas.
 - **Skapa tjänst** skapar repot via GitHub API:et med ett första commit på
   `main` och öppnar en PR i `infrastructure` (gren `bot/golden-path-<namn>`).
   Inget skrivs till klustret; Flux applicerar först när PR:en mergas.
@@ -232,6 +238,14 @@ Workflows (write) och Pull requests (write) - annars kan varken repot,
 `.github/workflows`-filerna eller PR:en skapas. Det lokala tokenet "GitHub -
 Lokalt gh" har alla fyra. Vänta på att CI i det nya repot byggt images och
 uppdaterat `environments/prod/app.yaml` innan infrastructure-PR:en mergas.
+
+Är Zitadel-skydd påslaget behöver du fortfarande skapa OIDC-appen i Zitadel
+(clientID:t anges i formuläret; redirect URL
+`https://<domän>/oauth2/callback`, post-logout `https://<domän>/logout` och
+`https://<domän>/`) och lägga `client-secret` i en ny SOPS-krypterad
+`environments/prod/secrets/oidc.enc.yaml` som Secret `<namn>-oidc-client`
+(nyckeln `client-secret`), samt lista filen i `secrets/kustomization.yaml`.
+Next steps i förhandsvisningen påminner om detta.
 
 ### Behörigheter och aktivitetslogg
 

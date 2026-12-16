@@ -1,12 +1,21 @@
 // Golden Path: skapa en ny tjänst från mallen repo-template.
 // Typerna delas mellan API-rutterna och sidan /katalog/skapa.
 
+export interface GoldenPathOidcConfig {
+	clientID: string;
+	clientSecretName: string;
+	publicPaths: string[];
+}
+
 export interface GoldenPathInput {
 	name: string;
 	description: string;
 	domain: string;
 	tier: number;
 	private: boolean;
+	oidc: boolean;
+	oidcClientId: string;
+	publicPaths: string[];
 }
 
 export interface GoldenPathRepoFileChange {
@@ -31,6 +40,7 @@ export interface GoldenPathPreview {
 	private: boolean;
 	repoFiles: GoldenPathRepoFileChange[];
 	infrastructureFiles: GoldenPathInfraFile[];
+	oidc: GoldenPathOidcConfig | null;
 	nextSteps: string[];
 }
 
@@ -49,5 +59,6 @@ export interface GoldenPathResult {
 	};
 	repoFiles: number;
 	infrastructureFiles: number;
+	oidc: GoldenPathOidcConfig | null;
 	nextSteps: string[];
 }

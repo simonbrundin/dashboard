@@ -7,6 +7,7 @@
 import type {
 	GoldenPathInfraFile,
 	GoldenPathInput,
+	GoldenPathOidcConfig,
 	GoldenPathPreview,
 	GoldenPathRepoFileChange,
 	GoldenPathResult,
@@ -19,6 +20,7 @@ import {
 	enableBackupSecretInKustomization,
 	hasInfrastructureApp,
 	parseGoldenPathInput,
+	oidcClientSecretName,
 	addBackupSecretRenamePatch,
 	TEMPLATE_REPO_NAME,
 } from "#shared/utils/goldenPath";
@@ -37,6 +39,15 @@ export class GoldenPathError extends Error {
 
 function fail(message: string, statusCode = 422): never {
 	throw new GoldenPathError(message, statusCode);
+}
+
+function oidcConfigFor(input: GoldenPathInput): GoldenPathOidcConfig | null {
+	if (!input.oidc) return null;
+	return {
+		clientID: input.oidcClientId,
+		clientSecretName: oidcClientSecretName(input.name),
+		publicPaths: input.publicPaths,
+	};
 }
 
 function githubFail<T>(
@@ -313,12 +324,24 @@ async function buildGoldenPathPlan(
 
 	repoChanges.sort((a, b) => a.path.localeCompare(b.path));
 
+	const oidc = oidcConfigFor(input);
 	const nextSteps = [
 		`Nya images byggs av CI i ${repoFullName} på första pushen. Vänta på grön körning (och att environments/prod/app.yaml fått commit-SHA-taggar) innan du mergar infra-PR:en, annars startar poddarna på :main-taggen innan imagen finns.`,
 		`Granska och merga PR:en i infrastructure - sedan skapar Flux namespace ${input.name}, App-resursen ${input.name}, databasen ${input.name}-db och HTTPRoute för ${input.domain}.`,
 		`Databasbackupen ${input.name}-db-backup är förifylld med samma R2-nyckel som övriga appar (SOPS-krypterad).`,
-		"OIDC/Zitadel är inte påslaget - lägg till spec.oidc i environments/prod/app.yaml manuellt om tjänsten ska skyddas.",
 	];
+	if (oidc) {
+		const exceptions = oidc.publicPaths.length > 0
+			? ` Publika undantag: ${oidc.publicPaths.join(", ")} (/_nuxt, /fonts, /images och /favicon.ico blir också publika via HTTPRoute app-public).`
+			: "";
+		nextSteps.push(
+			`Zitadel-skydd är påslaget med clientID ${oidc.clientID}. Skapa OIDC-appen i Zitadel (redirect URL https://${input.domain}/oauth2/callback, post-logout https://${input.domain}/logout och https://${input.domain}/), lägg client-secret i en SOPS-fil environments/prod/secrets/oidc.enc.yaml som Secret ${oidc.clientSecretName} (nyckeln client-secret) och lista filen i secrets/kustomization.yaml.${exceptions}`,
+		);
+	} else {
+		nextSteps.push(
+			"OIDC/Zitadel är inte påslaget - lägg till spec.oidc i environments/prod/app.yaml manuellt om tjänsten ska skyddas.",
+		);
+	}
 
 	return { owner, input, repoTree, repoChanges, infraFiles, nextSteps };
 }
@@ -338,6 +361,7 @@ export async function previewGoldenPath(
 		private: plan.input.private,
 		repoFiles: plan.repoChanges,
 		infrastructureFiles: plan.infraFiles,
+		oidc: oidcConfigFor(plan.input),
 		nextSteps: plan.nextSteps,
 	};
 }
@@ -355,6 +379,17 @@ function buildGoldenPathPullRequestBody(
 		`- Tier: ${input.tier}`,
 	];
 	if (input.description) lines.push(`- Beskrivning: ${input.description}`);
+	if (input.oidc) {
+		const oidc = oidcConfigFor(input);
+		const exceptions = oidc?.publicPaths.length
+			? ` (publika undantag: ${oidc.publicPaths.join(", ")})`
+			: "";
+		lines.push(
+			`- OIDC: Zitadel-skydd med clientID ${input.oidcClientId}${exceptions}`,
+		);
+	} else {
+		lines.push("- OIDC: av (publik domän)");
+	}
 	lines.push(
 		"",
 		"PR:en lägger till Flux-kustomizationen för tjänsten. App-resursen i",
@@ -499,6 +534,7 @@ export async function createGoldenPathService(
 		},
 		repoFiles: plan.repoTree.size,
 		infrastructureFiles: plan.infraFiles.length,
+		oidc: oidcConfigFor(input),
 		nextSteps: plan.nextSteps,
 	};
 }

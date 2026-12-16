@@ -24,6 +24,9 @@ const form = reactive({
   domain: '',
   tier: '3',
   visibility: 'private',
+  oidc: false,
+  oidcClientId: '',
+  publicPaths: '',
 })
 
 const tierOptions = [
@@ -81,6 +84,9 @@ function payload() {
     domain: form.domain,
     tier: form.tier,
     private: form.visibility === 'private',
+    oidc: form.oidc,
+    oidcClientId: form.oidc ? form.oidcClientId : '',
+    publicPaths: form.oidc ? form.publicPaths : '',
   }
 }
 
@@ -147,6 +153,9 @@ function resetForm() {
   form.domain = ''
   form.tier = '3'
   form.visibility = 'private'
+  form.oidc = false
+  form.oidcClientId = ''
+  form.publicPaths = ''
   preview.value = null
   result.value = null
   error.value = null
@@ -221,7 +230,8 @@ function resetForm() {
             PostgreSQL via Crossplane App) och öppnar en PR i <code>infrastructure</code> som
             lägger till Flux-kustomizationen. Repot skapas direkt på GitHub; inget deployas
             förrän PR:en mergas. Databasbackup med samma R2-nyckel som övriga appar ingår;
-            OIDC läggs till manuellt.
+            Zitadel-skydd och publika undantag kan väljas nedan (Zitadel-klienten och
+            SOPS-hemligheten skapas manuellt).
           </p>
         </div>
 
@@ -281,6 +291,47 @@ function resetForm() {
             />
           </UFormField>
 
+          <div class="rounded-lg border border-default p-4 space-y-4">
+            <div class="space-y-1">
+              <UCheckbox
+                v-model="form.oidc"
+                label="Skydda domänen med Zitadel (OIDC)"
+                :disabled="formLocked"
+              />
+              <p class="text-xs text-muted">
+                Av = hela domänen är publik. På = hela domänen kräver inloggning, med
+                valfria publika undantag.
+              </p>
+            </div>
+            <template v-if="form.oidc">
+              <UFormField
+                label="Zitadel clientID"
+                required
+                help="Numeriskt klient-id från Zitadels OIDC-app. Skapa klienten med redirect URL https://<domän>/oauth2/callback först."
+              >
+                <UInput
+                  v-model="form.oidcClientId"
+                  class="w-full"
+                  placeholder="t.ex. 404080202956671959"
+                  inputmode="numeric"
+                  :disabled="formLocked"
+                />
+              </UFormField>
+              <UFormField
+                label="Publika undantag"
+                help="En sökväg per rad, t.ex. /publik. Tomt = hela domänen kräver inloggning. /_nuxt, /fonts, /images och /favicon.ico görs alltid publika."
+              >
+                <UTextarea
+                  v-model="form.publicPaths"
+                  class="w-full"
+                  :rows="3"
+                  placeholder="/publik"
+                  :disabled="formLocked"
+                />
+              </UFormField>
+            </template>
+          </div>
+
           <div class="flex flex-wrap items-center gap-3">
             <UButton
               type="submit"
@@ -315,6 +366,14 @@ function resetForm() {
               · domän <code>{{ preview.domain }}</code>
               · tier {{ preview.tier }}
               · {{ preview.private ? 'privat' : 'publikt' }}
+              · {{ preview.oidc ? 'Zitadel-skyddad' : 'publik (ingen OIDC)' }}
+            </p>
+            <p v-if="preview.oidc" class="text-muted">
+              clientID <code>{{ preview.oidc.clientID }}</code>
+              · Secret <code>{{ preview.oidc.clientSecretName }}</code>
+              <template v-if="preview.oidc.publicPaths.length">
+                · publika undantag <code>{{ preview.oidc.publicPaths.join(', ') }}</code>
+              </template>
             </p>
             <div v-if="preview.description" class="text-muted">
               {{ preview.description }}

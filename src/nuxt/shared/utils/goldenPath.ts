@@ -20,6 +20,102 @@ const RESERVED_SERVICE_NAMES = new Set([
 
 const NAME_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 const DOMAIN_LABEL_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const OIDC_CLIENT_ID_PATTERN = /^\d{1,32}$/;
+const PUBLIC_PATH_PATTERN = /^\/[^\s?#]*$/;
+const PUBLIC_PATH_MAX_LENGTH = 128;
+const PUBLIC_PATH_MAX_COUNT = 20;
+
+// Dessa gör compositionen alltid publika när publicPaths är satt.
+const STANDARD_PUBLIC_PATHS = new Set([
+	"/_nuxt",
+	"/fonts",
+	"/images",
+	"/favicon.ico",
+]);
+
+export function oidcClientSecretName(name: string): string {
+	return `${name}-oidc-client`;
+}
+
+type PublicPathsResult =
+	| { ok: true; paths: string[] }
+	| { ok: false; message: string };
+
+function normalizePublicPath(
+	value: string,
+): { ok: true; path: string } | { ok: false; message: string } {
+	let path = value.trim();
+	if (!path.startsWith("/")) {
+		return {
+			ok: false,
+			message: `Publika undantag måste vara sökvägar som börjar med / (fick "${path}")`,
+		};
+	}
+	path = path.replace(/\/+$/, "");
+	if (!path) {
+		return {
+			ok: false,
+			message:
+				"Sökvägen / gör hela domänen publik - stäng av Zitadel-skyddet i stället",
+		};
+	}
+	if (path.length > PUBLIC_PATH_MAX_LENGTH) {
+		return {
+			ok: false,
+			message: `Publika undantag får vara högst ${PUBLIC_PATH_MAX_LENGTH} tecken`,
+		};
+	}
+	if (!PUBLIC_PATH_PATTERN.test(path)) {
+		return {
+			ok: false,
+			message: `Ogiltig sökväg "${path}" (inga blanksteg, ? eller #)`,
+		};
+	}
+	return { ok: true, path };
+}
+
+function parsePublicPaths(raw: unknown): PublicPathsResult {
+	let values: string[];
+	if (raw === undefined || raw === null || raw === "") {
+		values = [];
+	} else if (typeof raw === "string") {
+		values = raw.split(/[\n,]+/);
+	} else if (Array.isArray(raw)) {
+		if (raw.some((entry) => typeof entry !== "string")) {
+			return {
+				ok: false,
+				message: "Publika undantag måste vara en lista med sökvägar",
+			};
+		}
+		values = raw as string[];
+	} else {
+		return {
+			ok: false,
+			message: "Publika undantag måste vara en lista med sökvägar",
+		};
+	}
+
+	const paths: string[] = [];
+	const seen = new Set<string>();
+	for (const value of values) {
+		const trimmed = value.trim();
+		if (!trimmed) continue;
+		const normalized = normalizePublicPath(trimmed);
+		if (!normalized.ok) return normalized;
+		const path = normalized.path;
+		if (STANDARD_PUBLIC_PATHS.has(path)) continue;
+		if (seen.has(path)) continue;
+		seen.add(path);
+		paths.push(path);
+		if (paths.length > PUBLIC_PATH_MAX_COUNT) {
+			return {
+				ok: false,
+				message: `Högst ${PUBLIC_PATH_MAX_COUNT} publika undantag`,
+			};
+		}
+	}
+	return { ok: true, paths };
+}
 
 export type GoldenPathInputResult =
 	| { ok: true; input: GoldenPathInput }
@@ -114,20 +210,87 @@ export function parseGoldenPathInput(
 
 	const privateRepo = typeof value.private === "boolean" ? value.private : true;
 
+	const oidc = typeof value.oidc === "boolean" ? value.oidc : false;
+	let oidcClientId = "";
+	if (oidc) {
+		oidcClientId =
+			typeof value.oidcClientId === "string" ? value.oidcClientId.trim() : "";
+		if (!oidcClientId) {
+			return {
+				ok: false,
+				message: "Zitadel clientID krävs när OIDC är påslaget",
+				statusCode: 400,
+			};
+		}
+		if (!OIDC_CLIENT_ID_PATTERN.test(oidcClientId)) {
+			return {
+				ok: false,
+				message: "Zitadel clientID måste vara Zitadels numeriska klient-id",
+				statusCode: 400,
+			};
+		}
+	}
+
+	const publicPaths = parsePublicPaths(value.publicPaths);
+	if (!publicPaths.ok) {
+		return { ok: false, message: publicPaths.message, statusCode: 400 };
+	}
+	if (!oidc && publicPaths.paths.length > 0) {
+		return {
+			ok: false,
+			message: "Publika undantag kräver att Zitadel-skydd är påslaget",
+			statusCode: 400,
+		};
+	}
+
 	return {
 		ok: true,
-		input: { name, description, domain, tier, private: privateRepo },
+		input: {
+			name,
+			description,
+			domain,
+			tier,
+			private: privateRepo,
+			oidc,
+			oidcClientId,
+			publicPaths: publicPaths.paths,
+		},
 	};
+}
+
+export interface GoldenPathTemplateService {
+	name: string;
+	domain: string;
+	oidc?: boolean;
+	oidcClientId?: string;
+	publicPaths?: string[];
+}
+
+function buildOidcYaml(service: GoldenPathTemplateService): string {
+	const lines = [
+		"  oidc:",
+		`    clientID: ${JSON.stringify(service.oidcClientId ?? "")}`,
+		`    clientSecretName: ${oidcClientSecretName(service.name)}`,
+	];
+	const publicPaths = service.publicPaths ?? [];
+	if (publicPaths.length > 0) {
+		lines.push("    publicPaths:");
+		for (const path of publicPaths) {
+			lines.push(`      - ${JSON.stringify(path)}`);
+		}
+	}
+	return lines.join("\n");
 }
 
 /**
  * Byter ut mallnamnet (repo-template) mot tjänstenamnet i en fil. I
- * environments/prod/app.yaml sätts även domänraden till vald domän.
+ * environments/prod/app.yaml sätts även domänraden till vald domän och
+ * eventuellt Zitadel-skydd (spec.oidc) med publika undantag läggs till.
  */
 export function applyTemplateContent(
 	path: string,
 	content: string,
-	service: { name: string; domain: string },
+	service: GoldenPathTemplateService,
 	templateName = TEMPLATE_REPO_NAME,
 ): string {
 	let result = content.split(templateName).join(service.name);
@@ -137,6 +300,10 @@ export function applyTemplateContent(
 			/^([ \t]*domain:[ \t]*)[^\n]*$/m,
 			(_match, prefix: string) => `${prefix}${service.domain}`,
 		);
+		if (service.oidc) {
+			const trimmed = result.replace(/\s*$/, "");
+			result = `${trimmed}\n${buildOidcYaml(service)}\n`;
+		}
 	}
 
 	return result;
