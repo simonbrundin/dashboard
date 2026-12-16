@@ -165,6 +165,16 @@ runbook-länkar. Källorna läses via Kubernetes service-proxy i namespace
 (Watchdog/InfoInhibitor) döljs som standard i vyn. Samma data visas som en
 kompakt widget på startsidan (`HomeAlerts`) med statistik och topp 4 larm.
 
+## Backup (/backup)
+
+Sidan `/backup` visar backupstatus för Longhorn mot B2 och CloudNativePG:
+backup-target och recurring jobs, senaste backup per volym (larmtröskeln
+26 h), orphan-backuper som saknar nuvarande Longhorn-volym, samt CNPG-klustrens
+senaste lyckade och misslyckade backup och schema. Data läses via `/api/backups`
+(cachas 5 minuter). ClusterRole behöver läsrätt på Longhorns `backups`,
+`backupvolumes`, `backuptargets`, `recurringjobs` samt CNPG:s `backups` och
+`scheduledbackups`.
+
 ## DORA metrics (/dora)
 
 Sidan `/dora` visar de fyra DORA-måtten per applikation som deployas av

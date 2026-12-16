@@ -137,6 +137,12 @@ const baseLinks: NavigationMenuItem[] = [
     onSelect: close
   },
   {
+    label: 'Backup',
+    icon: 'i-lucide-archive',
+    to: '/backup',
+    onSelect: close
+  },
+  {
     label: 'AI',
     type: 'label'
   },

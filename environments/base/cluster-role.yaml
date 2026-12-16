@@ -52,11 +52,11 @@ rules:
   # hur många replikor som ligger på varje. Bara läsning - vyn genererar
   # manifest som committas, den skriver aldrig till klustret.
   - apiGroups: ["longhorn.io"]
-    resources: ["nodes", "replicas", "volumes"]
+    resources: ["nodes", "replicas", "volumes", "backups", "backupvolumes", "backuptargets", "recurringjobs"]
     verbs: ["get", "list"]
   # Tjänstekatalogen: CloudNativePG-kluster blir databasberoenden per tjänst.
   - apiGroups: ["postgresql.cnpg.io"]
-    resources: ["clusters"]
+    resources: ["clusters", "backups", "scheduledbackups"]
     verbs: ["get", "list"]
   # Policy & compliance-vyn: Kyvernos PolicyReports läses klusterbrett.
   # Bara läsning - rapporten sammanställs i dashboarden.
