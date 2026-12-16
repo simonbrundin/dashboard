@@ -1,11 +1,32 @@
 <script setup lang="ts">
 import type { DeliveryOverview } from '~/types'
+import type { CiOverview, CiState } from '#shared/types/ci'
 
 const { data, error, status, refresh } = await useFetch<DeliveryOverview>('/api/delivery', {
   // Lazy som github-repos-sidan: API:t gör kubectl- och GitHub-anrop
   // som inte ska blockera SSR.
   lazy: true
 })
+
+const { data: ciData, error: ciError } = await useFetch<CiOverview>('/api/ci', {
+  lazy: true
+})
+
+const ciByRepo = computed(() => new Map(
+  (ciData.value?.repositories ?? []).map(repo => [repo.fullName.toLowerCase(), repo])
+))
+
+const ciErrors = computed(() => {
+  if (ciError.value) return ['Anropet till dashboardens CI-API misslyckades.']
+  return ciData.value?.errors ?? []
+})
+
+const repositories = computed(() => (data.value?.repositories ?? []).map(repository => ({
+  ...repository,
+  ci: ciByRepo.value.get(repository.fullName.toLowerCase()) ?? null
+})))
+
+const ciSummary = computed(() => ciData.value?.summary)
 
 const summary = computed(() => data.value?.summary)
 
@@ -14,7 +35,8 @@ const stats = computed(() => [
   { label: 'Applications', value: summary.value?.applications ?? 0, icon: 'i-lucide-box' },
   { label: 'Healthy in prod', value: summary.value?.healthyApplications ?? 0, icon: 'i-lucide-heart-pulse' },
   { label: 'Preview envs', value: summary.value?.environments ?? 0, icon: 'i-lucide-flask-conical' },
-  { label: 'Open PRs', value: summary.value?.openPullRequests ?? 0, icon: 'i-lucide-git-pull-request' }
+  { label: 'Open PRs', value: summary.value?.openPullRequests ?? 0, icon: 'i-lucide-git-pull-request' },
+  { label: 'CI failing', value: ciSummary.value?.failure ?? 0, icon: 'i-lucide-circle-x' }
 ])
 
 function statusColor(status: string) {
@@ -22,6 +44,40 @@ function statusColor(status: string) {
   if (status === 'Progressing') return 'info'
   if (status === 'NotReady') return 'error'
   return 'neutral'
+}
+
+function ciStateColor(state: CiState) {
+  if (state === 'success') return 'success'
+  if (state === 'failure' || state === 'error') return 'error'
+  if (state === 'running') return 'info'
+  return 'neutral'
+}
+
+function ciStateLabel(state: CiState) {
+  if (state === 'success') return 'CI grön'
+  if (state === 'failure') return 'CI röd'
+  if (state === 'running') return 'CI kör'
+  if (state === 'cancelled') return 'Avbruten'
+  if (state === 'error') return 'Kunde inte läsa'
+  if (state === 'no_runs') return 'Inga körningar'
+  return 'Neutral'
+}
+
+function ciStateIcon(state: CiState) {
+  if (state === 'success') return 'i-lucide-circle-check'
+  if (state === 'failure') return 'i-lucide-circle-x'
+  if (state === 'running') return 'i-lucide-loader-circle'
+  if (state === 'error') return 'i-lucide-triangle-alert'
+  if (state === 'cancelled') return 'i-lucide-circle-minus'
+  if (state === 'no_runs') return 'i-lucide-circle'
+  return 'i-lucide-circle'
+}
+
+function ciStateIconClass(state: CiState) {
+  if (state === 'success') return 'text-success'
+  if (state === 'failure' || state === 'error') return 'text-error'
+  if (state === 'running') return 'text-info animate-spin'
+  return 'text-muted'
 }
 
 // Tidsstämplar räknas först efter mount. Annars renderar server och
@@ -86,7 +142,16 @@ function timeLabel(date?: string | null) {
       </div>
 
       <div v-else class="flex flex-col gap-8">
-        <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
+        <UAlert
+          v-if="ciErrors.length"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-triangle-alert"
+          title="Viss CI-status kunde inte läsas"
+          :description="ciErrors.join(' · ')"
+        />
+
+        <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
           <div
             v-for="stat in stats"
             :key="stat.label"
@@ -115,7 +180,7 @@ function timeLabel(date?: string | null) {
 
           <div class="space-y-2">
             <div
-              v-for="repository in data?.repositories ?? []"
+              v-for="repository in repositories"
               :key="repository.fullName"
               class="p-4 rounded-lg border border-default"
             >
@@ -165,6 +230,55 @@ function timeLabel(date?: string | null) {
                     variant="subtle"
                   />
                 </div>
+              </div>
+
+              <div
+                v-if="repository.ci"
+                class="flex flex-wrap items-center gap-2 text-xs mt-2"
+              >
+                <UIcon
+                  :name="ciStateIcon(repository.ci.state)"
+                  class="size-3.5"
+                  :class="ciStateIconClass(repository.ci.state)"
+                />
+                <span class="font-medium text-highlighted truncate">
+                  {{ repository.ci.latestRun?.name || 'Workflow' }}
+                </span>
+                <UBadge
+                  :color="ciStateColor(repository.ci.state)"
+                  variant="subtle"
+                  size="xs"
+                >
+                  {{ ciStateLabel(repository.ci.state) }}
+                </UBadge>
+                <template v-if="repository.ci.latestRun">
+                  <span class="font-mono text-muted">
+                    {{ repository.ci.latestRun.branch || '-' }}@{{ shortSha(repository.ci.latestRun.sha) }}
+                  </span>
+                  <span
+                    v-if="repository.ci.latestRun.event"
+                    class="text-muted"
+                  >
+                    {{ repository.ci.latestRun.event }}
+                  </span>
+                  <span class="text-muted">
+                    {{ timeLabel(repository.ci.latestRun.updatedAt ?? repository.ci.latestRun.createdAt) }}
+                  </span>
+                  <a
+                    v-if="repository.ci.latestRun.url"
+                    :href="repository.ci.latestRun.url"
+                    target="_blank"
+                    class="text-primary hover:underline"
+                  >
+                    Öppna körning
+                  </a>
+                </template>
+                <span v-else-if="repository.ci.error" class="text-error">
+                  {{ repository.ci.error }}
+                </span>
+                <span v-else class="text-muted">
+                  Inga workflow-körningar
+                </span>
               </div>
 
               <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 mt-4">

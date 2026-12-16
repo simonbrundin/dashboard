@@ -76,6 +76,9 @@ flowchart LR
   och ägare ur GitHub.
 - Deployments: Flux `status.history` ger reconciliations-historik, och
   varje commit kopplas till den PR som mergades.
+- CI-status: varje reporad visar senaste GitHub Actions-körningen
+  (grön/röd/pågående) med workflow, branch/commit och länk till körningen.
+  Läses via `/api/ci` (cachas 5 minuter, kräver `NUXT_GITHUB_TOKEN`).
 
 ## Tjänstekatalogen (/katalog)
 
