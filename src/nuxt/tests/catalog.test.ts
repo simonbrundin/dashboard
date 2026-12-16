@@ -8,6 +8,7 @@ import {
   type CatalogSources,
   type GitHubRepositoryInput,
 } from '../server/utils/catalog.ts'
+import { repoDocsInfoFromTree } from '../server/utils/docs.ts'
 
 function sources(overrides: Partial<CatalogSources> = {}): CatalogSources {
   return {
@@ -236,6 +237,126 @@ test('docs-länk utelämnas utan markdown i docs/ och annotation vinner över au
 
   const hitster = overview.services.find(service => service.name === 'hitster')!
   assert.equal(hitster.links.some(link => link.kind === 'docs'), false)
+})
+
+test('runbook-länkar genereras från docs/runbook.md och tjänstespecifik fil vinner', () => {
+  const overview = buildCatalog(sources({
+    kustomizations: [
+      kustomization('homelab', {
+        spec: {
+          sourceRef: { kind: 'GitRepository', name: 'homelab' },
+          targetNamespace: 'arr-stack',
+        },
+      }),
+      kustomization('jellyfin', {
+        spec: {
+          sourceRef: { kind: 'GitRepository', name: 'homelab' },
+          targetNamespace: 'arr-stack',
+        },
+      }),
+      kustomization('hitster', {
+        spec: {
+          sourceRef: { kind: 'GitRepository', name: 'hitster' },
+          targetNamespace: 'hitster',
+        },
+      }),
+      kustomization('bootstrap', {
+        spec: {
+          sourceRef: { kind: 'GitRepository', name: 'infrastructure' },
+        },
+      }),
+    ],
+    gitRepositories: [
+      {
+        metadata: { name: 'homelab', namespace: 'flux-system' },
+        spec: { url: 'ssh://git@github.com/simonbrundin/homelab' },
+      },
+      {
+        metadata: { name: 'hitster', namespace: 'flux-system' },
+        spec: { url: 'ssh://git@github.com/simonbrundin/hitster' },
+      },
+      {
+        metadata: { name: 'infrastructure', namespace: 'flux-system' },
+        spec: { url: 'https://github.com/simonbrundin/infrastructure' },
+      },
+    ],
+    repositories: [
+      githubRepo({
+        name: 'homelab',
+        fullName: 'simonbrundin/homelab',
+        hasRunbook: true,
+        serviceRunbooks: ['jellyfin', 'homelab'],
+      }),
+      githubRepo({ name: 'hitster', fullName: 'simonbrundin/hitster', hasRunbook: true }),
+      githubRepo({
+        name: 'infrastructure',
+        fullName: 'simonbrundin/infrastructure',
+        serviceRunbooks: ['gateway'],
+      }),
+    ],
+  }))
+
+  const runbookUrl = (name: string) =>
+    overview.services.find(service => service.name === name)?.links.find(link => link.kind === 'runbook')?.url
+
+  assert.equal(runbookUrl('homelab'), '/docs/homelab/runbook/homelab')
+  assert.equal(runbookUrl('jellyfin'), '/docs/homelab/runbook/jellyfin')
+  assert.equal(runbookUrl('hitster'), '/docs/hitster/runbook')
+  assert.equal(runbookUrl('bootstrap'), undefined)
+})
+
+test('runbook-annotation vinner över automatisk runbook', () => {
+  const overview = buildCatalog(sources({
+    kustomizations: [
+      kustomization('plan', {
+        annotations: {
+          'idp.simonbrundin.com/runbook': 'https://runbook.example.com/plan',
+        },
+        spec: {
+          sourceRef: { kind: 'GitRepository', name: 'plan' },
+          targetNamespace: 'plan',
+        },
+      }),
+    ],
+    gitRepositories: [
+      {
+        metadata: { name: 'plan', namespace: 'flux-system' },
+        spec: { url: 'https://github.com/simonbrundin/plan' },
+      },
+    ],
+    repositories: [
+      githubRepo({ name: 'plan', fullName: 'simonbrundin/plan', hasRunbook: true }),
+    ],
+  }))
+
+  const runbooks = overview.services[0]!.links.filter(link => link.kind === 'runbook')
+  assert.deepEqual(runbooks.map(link => link.url), ['https://runbook.example.com/plan'])
+})
+
+test('repoDocsInfoFromTree skiljer dokumentation från runbook', () => {
+  const info = (paths: string[]) =>
+    repoDocsInfoFromTree(paths.map(path => ({ path, type: 'blob' })))
+
+  assert.deepEqual(info(['docs/runbook.md']), {
+    hasDocs: false,
+    hasRunbook: true,
+    serviceRunbooks: [],
+  })
+  assert.deepEqual(info(['docs/runbook.md', 'docs/guide.md']), {
+    hasDocs: true,
+    hasRunbook: true,
+    serviceRunbooks: [],
+  })
+  assert.deepEqual(info(['docs/runbook/jellyfin.md', 'docs/runbook/homelab.mdx']), {
+    hasDocs: false,
+    hasRunbook: false,
+    serviceRunbooks: ['homelab', 'jellyfin'],
+  })
+  assert.deepEqual(info(['docs/runbook/notes/deep.md']), {
+    hasDocs: false,
+    hasRunbook: false,
+    serviceRunbooks: [],
+  })
 })
 
 test('annotationer under idp.simonbrundin.com överstyr metadata', () => {

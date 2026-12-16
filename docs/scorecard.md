@@ -45,8 +45,8 @@ uppfyllda krav (0–7), procenten `round(poäng / 7 × 100)`.
 | 1   | `owner`       | Ägare         | `owner` är satt och inte `unknown`       | `idp.simonbrundin.com/owner` på kustomization/namespace, annars GitHub-ägaren (eller `platform` för infrastructure-repon)              |
 | 2   | `description` | Beskrivning   | `description` har text                   | `idp.simonbrundin.com/description`, annars GitHub-repots beskrivning                                                                   |
 | 3   | `tier`        | Tier          | `tier` är satt till ett positivt heltal  | `idp.simonbrundin.com/tier`, t.ex. `1` (se [Vad tier betyder](#vad-tier-betyder))                                                      |
-| 4   | `docs`        | Dokumentation | En länk av typen `docs` med URL finns    | `idp.simonbrundin.com/docs` (URL:en får sakna `https://`), annars automatiskt om repot har `.md`/`.mdx` i `docs/` - länken går då till `/docs/<repo>` |
-| 5   | `runbook`     | Runbook       | En länk av typen `runbook` med URL finns | `idp.simonbrundin.com/runbook` (se [Vad runbook betyder](#vad-runbook-betyder)) |
+| 4   | `docs`        | Dokumentation | En länk av typen `docs` med URL finns    | `idp.simonbrundin.com/docs` (URL:en får sakna `https://`), annars automatiskt om repot har `.md`/`.mdx` i `docs/` utanför `runbook`-filerna - länken går då till `/docs/<repo>` |
+| 5   | `runbook`     | Runbook       | En länk av typen `runbook` med URL finns | `idp.simonbrundin.com/runbook`, annars automatiskt från `docs/runbook.md` eller `docs/runbook/<tjänst>.md` (se [Vad runbook betyder](#vad-runbook-betyder)) |
 | 6   | `repo`        | Git-repo      | `repo` eller `repoUrl` är satt           | Flux `GitRepository`-URL:en eller GitHub-repot                                                                                         |
 | 7   | `healthy`     | Frisk         | Tjänsten är frisk                        | Flux-kustomizationens `Ready`-condition **och** att alla deployments i namespacet har `readyReplicas >= replicas` (och `replicas > 0`) |
 
@@ -58,10 +58,13 @@ Detaljer som är lätta att missa:
   `"1 - kritisk"` tolkas båda som 1, medan `"Tier 1"` blir `null`.
 - **Dokumentation** blir automatiskt en länk till dashboardens docs-vy
   (`/docs/<repo>`) om tjänstens GitHub-repo har minst en `.md`/`.mdx`-fil under
-  `docs/`. En `idp.simonbrundin.com/docs`-annotation vinner över den automatiska
-  länken. **Runbook** har ingen automatisk motsvarighet - där måste annotationen
-  finnas och URL:en vara icke-tom (se [Vad runbook betyder](#vad-runbook-betyder)).
-  En URL utan schema får `https://` automatiskt.
+  `docs/` utanför `docs/runbook.md` och `docs/runbook/`. En
+  `idp.simonbrundin.com/docs`-annotation vinner över den automatiska länken.
+- **Runbook** blir automatiskt en länk till `/docs/<repo>/runbook` om repot har
+  `docs/runbook.md`, eller `/docs/<repo>/runbook/<tjänst>` om repot har
+  `docs/runbook/<tjänst>.md` (tjänstespecifik fil vinner över repo-gemensam).
+  En `idp.simonbrundin.com/runbook`-annotation vinner över båda. URL:er utan
+  schema får `https://` automatiskt.
 - **Frisk** är sant för tjänster utan deployments i namespacet (plattformsrepon
   hoppar över workload-kollen helt) så länge Flux-kustomizationen är `Ready`.
   En deployment med `replicas <= 0` räknas som inte frisk.
@@ -118,24 +121,30 @@ En bra runbook brukar innehålla:
 - **Eskalering** - vem som äger tjänsten (owner) och hur den kontaktas.
 - **Kända fel** - länkar till dashboards, loggar och tidigare incidenter.
 
-Var runbooken bor spelar mindre roll - wiki-sida, en docs-fil i repot eller en
-sida i dashboarden - så länge den nås via en URL. Den visas i runbookvyn
-(`/katalog/runbooks`) tillsammans med dokumentationen; tjänster utan runbook
-listas där som saknade.
+Runbooken läggs i tjänstens repo under `docs/`:
+
+- `docs/runbook.md` - en gemensam runbook för hela repot. Räcker för repon som
+  bär en tjänst.
+- `docs/runbook/<tjänst>.md` - tjänstespecifik runbook för repon som bär flera
+  tjänster (t.ex. `infrastructure` med `bootstrap`, `gateway`, `resources` och
+  `dot-ai`, och `homelab` med `homelab` och `jellyfin`). Filnamnet är
+  kustomizationens namn och vinner över `docs/runbook.md`.
+
+Filerna visas också i docs-vyn (`/docs/<repo>/runbook`) och runbookvyn
+(`/katalog/runbooks`).
 
 Vad scorecarden faktiskt kontrollerar: att en länk av typen `runbook` finns med
-en icke-tom URL (annotationen `idp.simonbrundin.com/runbook`). Den bedömer inte
-om innehållet är komplett och det finns ingen automatisk detektering från
-`docs/`-mappen - runbook är alltid en egen annotation. En URL utan schema får
-`https://` automatiskt.
+en icke-tom URL - från annotationen `idp.simonbrundin.com/runbook` eller
+automatiskt från `docs/runbook.md` eller `docs/runbook/<tjänst>.md`. Den
+bedömer inte om innehållet är komplett.
 
 ## Så sätts värdena
 
 Kraven `owner`, `description`, `tier`, `docs` och `runbook` styrs av metadata
-på **Flux-kustomizationen** för tjänsten. `docs` har dessutom en automatisk
-fallback: om tjänstens GitHub-repo har markdown-filer i `docs/` räknas kravet
-utan annotation. `repo` och `healthy` räknas ut från Flux respektive
-live-läget och kan inte sättas med metadata.
+på **Flux-kustomizationen** för tjänsten. `docs` och `runbook` har dessutom
+automatiska fallbacks från repots `docs/`-mapp (se
+[Vad runbook betyder](#vad-runbook-betyder)). `repo` och `healthy` räknas ut
+från Flux respektive live-läget och kan inte sättas med metadata.
 
 ### Var metadatan bor
 
@@ -189,8 +198,8 @@ spec:
 | `owner`       | `idp.simonbrundin.com/owner`       | Valfri text, t.ex. `simonbrundin` eller `team-a`               | GitHub-ägaren (`platform` för infrastructure-repon)                                     |
 | `description` | `idp.simonbrundin.com/description` | Fri text                                                       | GitHub-repots beskrivning                                                               |
 | `tier`        | `idp.simonbrundin.com/tier`        | Positivt heltal som börjar med siffra: `"1"` (inte `"Tier 1"`) | Saknas - underkänt                                                                      |
-| `docs`        | `idp.simonbrundin.com/docs`        | URL; `https://` läggs på om schemat saknas                     | Automatisk länk till `/docs/<repo>` om repot har `.md`/`.mdx` i `docs/`, annars underkänt |
-| `runbook`     | `idp.simonbrundin.com/runbook`     | URL; `https://` läggs på om schemat saknas                     | Saknas - underkänt                                                                      |
+| `docs`        | `idp.simonbrundin.com/docs`        | URL; `https://` läggs på om schemat saknas                     | Automatisk länk till `/docs/<repo>` om repot har `.md`/`.mdx` i `docs/` utanför `runbook`-filerna, annars underkänt |
+| `runbook`     | `idp.simonbrundin.com/runbook`     | URL; `https://` läggs på om schemat saknas                     | Automatisk länk till `/docs/<repo>/runbook` (`docs/runbook.md`) eller `/docs/<repo>/runbook/<tjänst>` (`docs/runbook/<tjänst>.md`), annars underkänt                                                                      |
 | `repo`        | -                                  | Sätts inte med annotation                                      | Flux `GitRepository`-URL:en eller GitHub-repot, alltid satt för Flux-tjänster           |
 | `healthy`     | -                                  | Sätts inte med metadata                                        | Räknas ut live från Flux-kustomizationens `Ready`-condition och namespacets deployments |
 

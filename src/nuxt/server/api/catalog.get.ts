@@ -12,7 +12,7 @@ import { loadCatalogIconOverrides } from "../utils/catalogIcons";
 import { githubJson } from "../utils/github";
 import { kubectlJson } from "../utils/kubectl";
 import { parseRepoFromGitUrl, type RouteItem } from "../utils/delivery";
-import { repoHasMarkdownDocs } from "../utils/docs";
+import { getRepoDocsInfo } from "../utils/docs";
 
 // Tjänstekatalogen samlar samma livekällor som leveransvyn:
 //   - Flux (kustomizations + gitrepositories) -> tjänster i produktion
@@ -87,12 +87,15 @@ async function addDocsPresence(
 	return Promise.all(
 		repositories.map(async (repository) => {
 			if (!referenced.has(repository.fullName.toLowerCase())) return repository;
+			const docsInfo = await getRepoDocsInfo(
+				repository.fullName,
+				repository.defaultBranch,
+			);
 			return {
 				...repository,
-				hasDocs: await repoHasMarkdownDocs(
-					repository.fullName,
-					repository.defaultBranch,
-				),
+				hasDocs: docsInfo.hasDocs,
+				hasRunbook: docsInfo.hasRunbook,
+				serviceRunbooks: docsInfo.serviceRunbooks,
 			};
 		}),
 	);

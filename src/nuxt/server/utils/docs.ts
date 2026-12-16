@@ -197,13 +197,43 @@ function docsMarkdownPaths(tree: GitHubTreeEntry[]): string[] {
 		.map((entry) => entry.path);
 }
 
-/** Om repot har minst en markdown-fil under docs/. Delar träd-cachen med docs-vyn. */
-export async function repoHasMarkdownDocs(
+export interface RepoDocsInfo {
+	hasDocs: boolean;
+	hasRunbook: boolean;
+	serviceRunbooks: string[];
+}
+
+function isRunbookPath(path: string): boolean {
+	const lower = path.toLowerCase();
+	return lower === "docs/runbook.md"
+		|| lower === "docs/runbook.mdx"
+		|| lower.startsWith("docs/runbook/");
+}
+
+export function repoDocsInfoFromTree(tree: GitHubTreeEntry[]): RepoDocsInfo {
+	const markdownPaths = docsMarkdownPaths(tree);
+	const serviceRunbooks = markdownPaths
+		.map((path) => /^docs\/runbook\/([^/]+)\.(md|mdx)$/i.exec(path)?.[1]?.toLowerCase() ?? null)
+		.filter((name): name is string => name !== null)
+		.sort((a, b) => a.localeCompare(b));
+
+	return {
+		hasDocs: markdownPaths.some((path) => !isRunbookPath(path)),
+		hasRunbook: markdownPaths.some((path) => {
+			const lower = path.toLowerCase();
+			return lower === "docs/runbook.md" || lower === "docs/runbook.mdx";
+		}),
+		serviceRunbooks,
+	};
+}
+
+/** Läser om repot har docs och runbook och delar träd-cachen med docs-vyn. */
+export async function getRepoDocsInfo(
 	fullName: string,
 	branch: string,
-): Promise<boolean> {
+): Promise<RepoDocsInfo> {
 	const tree = await getTree(fullName, branch);
-	return docsMarkdownPaths(tree).length > 0;
+	return repoDocsInfoFromTree(tree);
 }
 
 function isValidRepoName(repo: string): boolean {

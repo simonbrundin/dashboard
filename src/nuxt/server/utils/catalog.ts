@@ -102,6 +102,10 @@ export interface GitHubRepositoryInput {
 	homepage: string | null;
 	/** Repot har minst en markdown-fil under docs/. */
 	hasDocs?: boolean;
+	/** Repot har docs/runbook.md (gäller alla tjänster i repot). */
+	hasRunbook?: boolean;
+	/** Tjänstespecifika runbooks från docs/runbook/<namn>.md. */
+	serviceRunbooks?: string[];
 }
 
 export interface CatalogSources {
@@ -267,6 +271,8 @@ function buildLinks(options: {
 	runbook?: string;
 	/** Dashboardens docs-vy när repot har markdown-filer i docs/. */
 	docsPath?: string;
+	/** Dashboardens docs-vy för automatisk runbook. */
+	runbookPath?: string;
 }): CatalogLink[] {
 	const links: CatalogLink[] = [];
 	const seen = new Set<string>();
@@ -287,15 +293,10 @@ function buildLinks(options: {
 		? (normalizeUrl(options.docs) ?? options.docs)
 		: options.docsPath ?? null;
 	add(docsUrl ? { kind: "docs", label: "Dokumentation", url: docsUrl } : null);
-	add(
-		options.runbook
-			? {
-					kind: "runbook",
-					label: "Runbook",
-					url: normalizeUrl(options.runbook) ?? options.runbook,
-				}
-			: null,
-	);
+	const runbookUrl = options.runbook
+		? (normalizeUrl(options.runbook) ?? options.runbook)
+		: options.runbookPath ?? null;
+	add(runbookUrl ? { kind: "runbook", label: "Runbook", url: runbookUrl } : null);
 	add(
 		options.homepage
 			? {
@@ -518,6 +519,17 @@ export function buildCatalog(sources: CatalogSources): CatalogOverview {
 		const repoUrl =
 			repository?.url
 			?? (repoFullName ? `https://github.com/${repoFullName}` : null);
+		let runbookPath: string | undefined;
+		if (repository?.name) {
+			const serviceRunbook = repository.serviceRunbooks?.find(
+				(runbookName) => runbookName.toLowerCase() === name.toLowerCase(),
+			);
+			if (serviceRunbook) {
+				runbookPath = `/docs/${repository.name}/runbook/${serviceRunbook}`;
+			} else if (repository.hasRunbook) {
+				runbookPath = `/docs/${repository.name}/runbook`;
+			}
+		}
 		const links = buildLinks({
 			repoUrl,
 			homepage: repository?.homepage,
@@ -525,6 +537,7 @@ export function buildCatalog(sources: CatalogSources): CatalogOverview {
 			docs: metadataValue(metadataSources, "docs"),
 			docsPath: repository?.hasDocs ? `/docs/${repository.name}` : undefined,
 			runbook: metadataValue(metadataSources, "runbook"),
+			runbookPath,
 		});
 		const dependencies = uniqueDependencies([
 			...(kustomization.spec?.dependsOn ?? [])
@@ -629,6 +642,7 @@ export function buildCatalog(sources: CatalogSources): CatalogOverview {
 					repoUrl: repository.url,
 					homepage: repository.homepage,
 					docsPath: repository.hasDocs ? `/docs/${repository.name}` : undefined,
+					runbookPath: repository.hasRunbook ? `/docs/${repository.name}/runbook` : undefined,
 				}),
 				repo: repository.fullName,
 				repoUrl: repository.url,
