@@ -177,3 +177,21 @@ test('sammanställer CNPG-backuper och scheman', () => {
   assert.equal(plan?.schedule, '0 0 5 * * *')
   assert.equal(plan?.nextScheduleAt, '2026-12-16T05:00:00Z')
 })
+
+test('utelämnar CNPG-kluster som är PR-previews ur backup-hälsan', () => {
+  const preview = cnpgCluster('plan-pr-333', 'plan-db')
+  preview.metadata = { ...preview.metadata, labels: { preview: 'true', 'pr-number': '333' } }
+  const result = buildCnpgBackups({
+    clusters: [
+      preview,
+      cnpgCluster('plan', 'plan-db'),
+    ],
+    backups: [
+      cnpgRun('plan', 'plan-db', 'completed', '2026-12-16T03:00:00Z'),
+    ],
+    schedules: [],
+  }, NOW)
+
+  assert.deepEqual(result.summary, { clusters: 1, ok: 1, stale: 0, missing: 0, error: 0 })
+  assert.deepEqual(result.clusters.map(cluster => cluster.namespace), ['plan'])
+})

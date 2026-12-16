@@ -321,6 +321,12 @@ function clusterKey(namespace: string, cluster: string): string {
 	return `${namespace}/${cluster}`;
 }
 
+// PR-previewer (plan-pr-<nr>, label preview=true) är kortlivade och har
+// med flit ingen backup. De ska inte räknas som "missing" i backup-hälsan.
+function isPreviewCluster(cluster: RawCnpgCluster): boolean {
+	return cluster.metadata?.labels?.["preview"] === "true";
+}
+
 export function buildCnpgBackups(
 	input: CnpgInput,
 	now: number = Date.now(),
@@ -347,6 +353,7 @@ export function buildCnpgBackups(
 
 		const clusters: CnpgBackupCluster[] = [];
 	for (const clusterRaw of input.clusters) {
+		if (isPreviewCluster(clusterRaw)) continue;
 		const namespace = clusterRaw.metadata?.namespace ?? "";
 		const cluster = clusterRaw.metadata?.name ?? "";
 		const runs = backupsByCluster.get(clusterKey(namespace, cluster)) ?? [];
