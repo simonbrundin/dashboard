@@ -23,11 +23,17 @@ import {
 	parsePreviewNamespace,
 	parseRepoFromGitUrl,
 	parseRevision,
+	parseInventoryId,
 	resolveAppResources,
 	type RouteItem,
 } from "./delivery";
 import { getConditionStatus, type FluxCondition } from "./flux";
 import { normalizeKustomizationPath } from "#shared/utils/catalogActions";
+import {
+	buildSecurityIndex,
+	securitySummaryForNamespaces,
+	type TrivyVulnerabilityReportRaw,
+} from "#shared/utils/security";
 
 const META_PREFIX = "idp.simonbrundin.com";
 
@@ -120,6 +126,8 @@ export interface CatalogSources {
 	repositories?: GitHubRepositoryInput[] | null;
 	/** Ikoner som valts i UI:t och sparats i dashboardens databas. */
 	iconOverrides?: Record<string, string> | null;
+	/** Trivy Operators VulnerabilityReports (läses live av katalog-API:t). */
+	vulnerabilityReports?: TrivyVulnerabilityReportRaw[] | null;
 }
 
 interface MetadataSource {
@@ -423,6 +431,34 @@ export function isPreviewKustomization(
 	return gitRepository?.spec?.ref?.branch === "previews";
 }
 
+const SECURITY_WORKLOAD_KINDS = new Set([
+	"Deployment",
+	"StatefulSet",
+	"DaemonSet",
+	"HelmRelease",
+	"CronJob",
+	"Job",
+	"Pod",
+	"ReplicaSet",
+	"Cluster",
+]);
+
+/** Namespaces whose Trivy reports belong to the kustomization. */
+export function securityNamespacesForKustomization(
+	kustomization: CatalogKustomization,
+	fallbackNamespace: string,
+): string[] {
+	const namespaces = new Set<string>();
+	for (const entry of kustomization.status?.inventory?.entries ?? []) {
+		if (!entry.id) continue;
+		const parsed = parseInventoryId(entry.id);
+		if (!parsed?.namespace) continue;
+		if (!SECURITY_WORKLOAD_KINDS.has(parsed.kind)) continue;
+		namespaces.add(parsed.namespace);
+	}
+	return namespaces.size > 0 ? [...namespaces].sort() : [fallbackNamespace];
+}
+
 export function buildCatalog(sources: CatalogSources): CatalogOverview {
 	const kustomizations = sources.kustomizations ?? [];
 	const gitRepositories = sources.gitRepositories ?? [];
@@ -432,6 +468,7 @@ export function buildCatalog(sources: CatalogSources): CatalogOverview {
 	const databases = sources.databases ?? [];
 	const repositories = sources.repositories ?? [];
 	const iconOverrides = sources.iconOverrides ?? {};
+	const securityIndex = buildSecurityIndex(sources.vulnerabilityReports ?? []);
 
 	const namespaceByName = new Map(
 		namespaces.map((namespace) => [namespace.metadata.name, namespace.metadata]),
@@ -493,6 +530,10 @@ export function buildCatalog(sources: CatalogSources): CatalogOverview {
 			? null
 			: workloadStatsForNamespace(deployments, namespace);
 		const healthy = fluxHealthy && (workloads?.healthy ?? true);
+		const security = securitySummaryForNamespaces(
+			securityIndex,
+			securityNamespacesForKustomization(kustomization, namespace),
+		);
 
 		const owner =
 			metadataValue(metadataSources, "owner")
@@ -616,6 +657,7 @@ export function buildCatalog(sources: CatalogSources): CatalogOverview {
 			lastReconciled: kustomization.status?.history?.[0]?.lastReconciled ?? null,
 			history,
 			workloads: workloads?.stats ?? null,
+			security,
 			previewEnvironments,
 			language: repository?.language ?? null,
 			private: repository?.private ?? false,

@@ -15,7 +15,8 @@ export type CatalogScorecardCheckId =
 	| "docs"
 	| "runbook"
 	| "repo"
-	| "healthy";
+	| "healthy"
+	| "security";
 
 export interface CatalogScorecardCheck {
 	id: CatalogScorecardCheckId;

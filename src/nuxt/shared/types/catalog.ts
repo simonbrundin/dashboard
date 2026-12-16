@@ -1,6 +1,8 @@
 // Tjänstekatalogen (/katalog) - Backstage-liknande IDP-katalog.
 // Typerna delas mellan API-routen och sidan.
 
+import type { CatalogSecuritySummary } from "./security";
+
 export type CatalogLifecycle = "production" | "experimental" | "deprecated";
 
 export type CatalogComponentType =
@@ -77,6 +79,8 @@ export interface CatalogService {
 	lastReconciled: string | null;
 	history: CatalogHistoryEntry[];
 	workloads: CatalogWorkloads | null;
+	/** Trivy Operators sammanfattning för tjänstens workloads. null = ingen skanning hittad. */
+	security: CatalogSecuritySummary | null;
 	previewEnvironments: number;
 	language: string | null;
 	private: boolean;

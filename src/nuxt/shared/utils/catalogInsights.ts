@@ -22,6 +22,7 @@ import type {
 	CatalogScorecardEntry,
 	CatalogServiceDetail,
 } from "#shared/types/catalogInsights";
+import { securityPasses } from "./security";
 
 /** Flux dependsOn är deploy-ordning, inte ett tjänstberoende i grafen. */
 export function graphDependencies(service: CatalogService): CatalogDependency[] {
@@ -41,6 +42,7 @@ const SCORECARD_CHECKS: Array<{ id: CatalogScorecardCheckId; label: string }> = 
 	{ id: "runbook", label: "Runbook" },
 	{ id: "repo", label: "Git-repo" },
 	{ id: "healthy", label: "Frisk" },
+	{ id: "security", label: "Säkerhet" },
 ];
 
 export function catalogComponentPath(id: string): string {
@@ -79,6 +81,9 @@ function scorecardCheckPassed(
 		case "repo":
 			return Boolean(service.repo || service.repoUrl);
 		case "healthy":
+			return service.healthy;
+		case "security":
+			return securityPasses(service.security);
 		default:
 			return service.healthy;
 	}
