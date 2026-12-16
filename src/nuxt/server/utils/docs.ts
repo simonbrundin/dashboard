@@ -197,6 +197,15 @@ function docsMarkdownPaths(tree: GitHubTreeEntry[]): string[] {
 		.map((entry) => entry.path);
 }
 
+/** Om repot har minst en markdown-fil under docs/. Delar träd-cachen med docs-vyn. */
+export async function repoHasMarkdownDocs(
+	fullName: string,
+	branch: string,
+): Promise<boolean> {
+	const tree = await getTree(fullName, branch);
+	return docsMarkdownPaths(tree).length > 0;
+}
+
 function isValidRepoName(repo: string): boolean {
 	return /^[A-Za-z0-9._-]+$/.test(repo);
 }

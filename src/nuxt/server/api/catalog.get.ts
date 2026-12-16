@@ -11,7 +11,8 @@ import {
 import { loadCatalogIconOverrides } from "../utils/catalogIcons";
 import { githubJson } from "../utils/github";
 import { kubectlJson } from "../utils/kubectl";
-import type { RouteItem } from "../utils/delivery";
+import { parseRepoFromGitUrl, type RouteItem } from "../utils/delivery";
+import { repoHasMarkdownDocs } from "../utils/docs";
 
 // Tjänstekatalogen samlar samma livekällor som leveransvyn:
 //   - Flux (kustomizations + gitrepositories) -> tjänster i produktion
@@ -72,6 +73,31 @@ async function fetchRepositories(): Promise<GitHubRepositoryInput[]> {
 	}));
 }
 
+async function addDocsPresence(
+	repositories: GitHubRepositoryInput[],
+	gitRepositories: CatalogGitRepository[],
+): Promise<GitHubRepositoryInput[]> {
+	const referenced = new Set<string>();
+	for (const repository of gitRepositories) {
+		const fullName = parseRepoFromGitUrl(repository.spec?.url);
+		if (fullName) referenced.add(fullName.toLowerCase());
+	}
+	if (referenced.size === 0) return repositories;
+
+	return Promise.all(
+		repositories.map(async (repository) => {
+			if (!referenced.has(repository.fullName.toLowerCase())) return repository;
+			return {
+				...repository,
+				hasDocs: await repoHasMarkdownDocs(
+					repository.fullName,
+					repository.defaultBranch,
+				),
+			};
+		}),
+	);
+}
+
 export default defineEventHandler(async (): Promise<CatalogOverview> => {
 	const [
 		kustomizations,
@@ -113,7 +139,10 @@ export default defineEventHandler(async (): Promise<CatalogOverview> => {
 		deployments: deployments?.items ?? [],
 		namespaces: namespaces?.items ?? [],
 		databases: databases?.items ?? [],
-		repositories,
+		repositories: await addDocsPresence(
+			repositories,
+			gitRepositories?.items ?? [],
+		),
 		iconOverrides,
 	});
 });

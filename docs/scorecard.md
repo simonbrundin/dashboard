@@ -45,7 +45,7 @@ uppfyllda krav (0–7), procenten `round(poäng / 7 × 100)`.
 | 1   | `owner`       | Ägare         | `owner` är satt och inte `unknown`       | `idp.simonbrundin.com/owner` på kustomization/namespace, annars GitHub-ägaren (eller `platform` för infrastructure-repon)              |
 | 2   | `description` | Beskrivning   | `description` har text                   | `idp.simonbrundin.com/description`, annars GitHub-repots beskrivning                                                                   |
 | 3   | `tier`        | Tier          | `tier` är satt till ett positivt heltal  | `idp.simonbrundin.com/tier`, t.ex. `1` (se [Vad tier betyder](#vad-tier-betyder))                                                      |
-| 4   | `docs`        | Dokumentation | En länk av typen `docs` med URL finns    | `idp.simonbrundin.com/docs` (URL:en får sakna `https://`)                                                                              |
+| 4   | `docs`        | Dokumentation | En länk av typen `docs` med URL finns    | `idp.simonbrundin.com/docs` (URL:en får sakna `https://`), annars automatiskt om repot har `.md`/`.mdx` i `docs/` - länken går då till `/docs/<repo>` |
 | 5   | `runbook`     | Runbook       | En länk av typen `runbook` med URL finns | `idp.simonbrundin.com/runbook`                                                                                                         |
 | 6   | `repo`        | Git-repo      | `repo` eller `repoUrl` är satt           | Flux `GitRepository`-URL:en eller GitHub-repot                                                                                         |
 | 7   | `healthy`     | Frisk         | Tjänsten är frisk                        | Flux-kustomizationens `Ready`-condition **och** att alla deployments i namespacet har `readyReplicas >= replicas` (och `replicas > 0`) |
@@ -56,8 +56,12 @@ Detaljer som är lätta att missa:
 - **Tier** måste vara ett positivt heltal; `0`, negativa tal och text ger
   `null` och därmed underkänt. Värdet måste börja med en siffra - `"1"` och
   `"1 - kritisk"` tolkas båda som 1, medan `"Tier 1"` blir `null`.
-- **Dokumentation och runbook** räcker det inte att annotationen finns - URL:en
-  måste vara icke-tom. En URL utan schema får `https://` automatiskt.
+- **Dokumentation** blir automatiskt en länk till dashboardens docs-vy
+  (`/docs/<repo>`) om tjänstens GitHub-repo har minst en `.md`/`.mdx`-fil under
+  `docs/`. En `idp.simonbrundin.com/docs`-annotation vinner över den automatiska
+  länken. **Runbook** har ingen automatisk motsvarighet - där måste annotationen
+  finnas och URL:en vara icke-tom. En URL utan schema får `https://`
+  automatiskt.
 - **Frisk** är sant för tjänster utan deployments i namespacet (plattformsrepon
   hoppar över workload-kollen helt) så länge Flux-kustomizationen är `Ready`.
   En deployment med `replicas <= 0` räknas som inte frisk.
@@ -96,9 +100,11 @@ filter bygger på det. Sätt det med annotationen
 
 ## Så sätts värdena
 
-Sex av de sju kraven styrs av metadata på **Flux-kustomizationen** för
-tjänsten; sjunde kravet (`healthy`) räknas ut från live-läget och kan inte
-sättas med metadata.
+Kraven `owner`, `description`, `tier`, `docs` och `runbook` styrs av metadata
+på **Flux-kustomizationen** för tjänsten. `docs` har dessutom en automatisk
+fallback: om tjänstens GitHub-repo har markdown-filer i `docs/` räknas kravet
+utan annotation. `repo` och `healthy` räknas ut från Flux respektive
+live-läget och kan inte sättas med metadata.
 
 ### Var metadatan bor
 
@@ -152,7 +158,7 @@ spec:
 | `owner`       | `idp.simonbrundin.com/owner`       | Valfri text, t.ex. `simonbrundin` eller `team-a`               | GitHub-ägaren (`platform` för infrastructure-repon)                                     |
 | `description` | `idp.simonbrundin.com/description` | Fri text                                                       | GitHub-repots beskrivning                                                               |
 | `tier`        | `idp.simonbrundin.com/tier`        | Positivt heltal som börjar med siffra: `"1"` (inte `"Tier 1"`) | Saknas - underkänt                                                                      |
-| `docs`        | `idp.simonbrundin.com/docs`        | URL; `https://` läggs på om schemat saknas                     | Saknas - underkänt                                                                      |
+| `docs`        | `idp.simonbrundin.com/docs`        | URL; `https://` läggs på om schemat saknas                     | Automatisk länk till `/docs/<repo>` om repot har `.md`/`.mdx` i `docs/`, annars underkänt |
 | `runbook`     | `idp.simonbrundin.com/runbook`     | URL; `https://` läggs på om schemat saknas                     | Saknas - underkänt                                                                      |
 | `repo`        | -                                  | Sätts inte med annotation                                      | Flux `GitRepository`-URL:en eller GitHub-repot, alltid satt för Flux-tjänster           |
 | `healthy`     | -                                  | Sätts inte med metadata                                        | Räknas ut live från Flux-kustomizationens `Ready`-condition och namespacets deployments |

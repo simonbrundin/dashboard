@@ -100,6 +100,8 @@ export interface GitHubRepositoryInput {
 	pushedAt: string | null;
 	topics: string[];
 	homepage: string | null;
+	/** Repot har minst en markdown-fil under docs/. */
+	hasDocs?: boolean;
 }
 
 export interface CatalogSources {
@@ -263,6 +265,8 @@ function buildLinks(options: {
 	url?: string | null;
 	docs?: string;
 	runbook?: string;
+	/** Dashboardens docs-vy när repot har markdown-filer i docs/. */
+	docsPath?: string;
 }): CatalogLink[] {
 	const links: CatalogLink[] = [];
 	const seen = new Set<string>();
@@ -279,15 +283,10 @@ function buildLinks(options: {
 			: null,
 	);
 	add(options.url ? { kind: "url", label: "Öppna tjänsten", url: options.url } : null);
-	add(
-		options.docs
-			? {
-					kind: "docs",
-					label: "Dokumentation",
-					url: normalizeUrl(options.docs) ?? options.docs,
-				}
-			: null,
-	);
+	const docsUrl = options.docs
+		? (normalizeUrl(options.docs) ?? options.docs)
+		: options.docsPath ?? null;
+	add(docsUrl ? { kind: "docs", label: "Dokumentation", url: docsUrl } : null);
 	add(
 		options.runbook
 			? {
@@ -524,6 +523,7 @@ export function buildCatalog(sources: CatalogSources): CatalogOverview {
 			homepage: repository?.homepage,
 			url,
 			docs: metadataValue(metadataSources, "docs"),
+			docsPath: repository?.hasDocs ? `/docs/${repository.name}` : undefined,
 			runbook: metadataValue(metadataSources, "runbook"),
 		});
 		const dependencies = uniqueDependencies([
@@ -628,6 +628,7 @@ export function buildCatalog(sources: CatalogSources): CatalogOverview {
 				links: buildLinks({
 					repoUrl: repository.url,
 					homepage: repository.homepage,
+					docsPath: repository.hasDocs ? `/docs/${repository.name}` : undefined,
 				}),
 				repo: repository.fullName,
 				repoUrl: repository.url,

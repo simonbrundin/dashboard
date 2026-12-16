@@ -167,6 +167,77 @@ test('bygger en tjänst av Flux, Kubernetes och GitHub', () => {
   })
 })
 
+test('docs-länk genereras när repot har markdown-filer i docs/', () => {
+  const overview = buildCatalog(sources({
+    kustomizations: [
+      kustomization('plan', {
+        spec: {
+          sourceRef: { kind: 'GitRepository', name: 'plan' },
+          targetNamespace: 'plan',
+        },
+      }),
+    ],
+    gitRepositories: [
+      {
+        metadata: { name: 'plan', namespace: 'flux-system' },
+        spec: { url: 'ssh://git@github.com/simonbrundin/plan' },
+      },
+    ],
+    repositories: [
+      githubRepo({ name: 'plan', fullName: 'simonbrundin/plan', hasDocs: true }),
+    ],
+  }))
+
+  const docs = overview.services[0]?.links.find(link => link.kind === 'docs')
+  assert.equal(docs?.label, 'Dokumentation')
+  assert.equal(docs?.url, '/docs/plan')
+})
+
+test('docs-länk utelämnas utan markdown i docs/ och annotation vinner över automatisk länk', () => {
+  const overview = buildCatalog(sources({
+    kustomizations: [
+      kustomization('plan', {
+        annotations: {
+          'idp.simonbrundin.com/docs': 'https://docs.example.com/plan',
+        },
+        spec: {
+          sourceRef: { kind: 'GitRepository', name: 'plan' },
+          targetNamespace: 'plan',
+        },
+      }),
+      kustomization('hitster', {
+        spec: {
+          sourceRef: { kind: 'GitRepository', name: 'hitster' },
+          targetNamespace: 'hitster',
+        },
+      }),
+    ],
+    gitRepositories: [
+      {
+        metadata: { name: 'plan', namespace: 'flux-system' },
+        spec: { url: 'ssh://git@github.com/simonbrundin/plan' },
+      },
+      {
+        metadata: { name: 'hitster', namespace: 'flux-system' },
+        spec: { url: 'ssh://git@github.com/simonbrundin/hitster' },
+      },
+    ],
+    repositories: [
+      githubRepo({ name: 'plan', fullName: 'simonbrundin/plan', hasDocs: true }),
+      githubRepo({ name: 'hitster', fullName: 'simonbrundin/hitster', hasDocs: false }),
+    ],
+  }))
+
+  const plan = overview.services.find(service => service.name === 'plan')!
+  assert.deepEqual(
+    plan.links.filter(link => link.kind === 'docs').map(link => link.url),
+    ['https://docs.example.com/plan'],
+  )
+
+  const hitster = overview.services.find(service => service.name === 'hitster')!
+  assert.equal(hitster.links.some(link => link.kind === 'docs'), false)
+})
+
 test('annotationer under idp.simonbrundin.com överstyr metadata', () => {
   const overview = buildCatalog(sources({
     kustomizations: [
