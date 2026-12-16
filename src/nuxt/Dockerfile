@@ -1,4 +1,4 @@
-FROM node:22-alpine AS builder
+FROM mirror.gcr.io/library/node:22-alpine AS builder
 
 RUN apk add --no-cache curl bash && \
     curl -fsSL https://nubjs.com/install.sh | bash
@@ -16,7 +16,7 @@ COPY . .
 # tsconfig.json, som nuxt prepare inte har skapat än.
 RUN npx nuxt prepare && npx nuxt build
 
-FROM node:22-alpine AS runner
+FROM mirror.gcr.io/library/node:22-alpine AS runner
 
 WORKDIR /app
 
