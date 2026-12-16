@@ -9,8 +9,8 @@
  *   monitor_cert_days_remaining{...} 47
  *
  * `monitor_uptime_ratio` publiceras per fönster (1d, 30d, 365d) och är en
- * kvot 0-1, medan `monitor_response_time` är millisekunder. Bara 1d-fönstret
- * läses - det är den siffra widgeten visar.
+ * kvot 0-1, medan `monitor_response_time` är millisekunder. Alla tre
+ * fönstren läses: widgeten visar 1d och SLO-vyn räknar felbudget på 30d.
  */
 import type {
 	UptimeKumaMonitor,
@@ -168,6 +168,8 @@ export function parsePrometheusMetrics(metricsText: string): UptimeKumaMetrics {
 			status: UNKNOWN_STATUS,
 			responseTime: null,
 			uptime1d: null,
+			uptime30d: null,
+			uptime365d: null,
 			certDaysRemaining: null,
 		};
 		monitors.set(monitorId, monitor);
@@ -183,8 +185,10 @@ export function parsePrometheusMetrics(metricsText: string): UptimeKumaMetrics {
 				monitor.responseTime = value;
 				break;
 			case "monitor_uptime_ratio":
-				// Flera fönster publiceras under samma metriknamn - bara 1d läses.
+				// Flera fönster publiceras under samma metriknamn.
 				if (labels.window === "1d") monitor.uptime1d = value * 100;
+				if (labels.window === "30d") monitor.uptime30d = value * 100;
+				if (labels.window === "365d") monitor.uptime365d = value * 100;
 				break;
 			case "monitor_cert_days_remaining":
 				monitor.certDaysRemaining = value;

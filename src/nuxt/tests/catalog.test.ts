@@ -372,6 +372,7 @@ test('annotationer under idp.simonbrundin.com överstyr metadata', () => {
           'idp.simonbrundin.com/type': 'website',
           'idp.simonbrundin.com/icon': 'rocket',
           'idp.simonbrundin.com/tier': '2',
+          'idp.simonbrundin.com/slo': '99,9%',
           'idp.simonbrundin.com/tags': 'internt, viktigt, planning',
           'idp.simonbrundin.com/depends-on': 'zitadel, gateway',
           'idp.simonbrundin.com/docs': 'https://docs.example.com/plan',
@@ -414,6 +415,7 @@ test('annotationer under idp.simonbrundin.com överstyr metadata', () => {
   assert.equal(service.type, 'website')
   assert.equal(service.icon, 'i-lucide-rocket')
   assert.equal(service.tier, 2)
+  assert.equal(service.slo, 99.9)
   assert.equal(service.description, 'Planeringsverktyget')
   assert.deepEqual(service.tags, ['plan', 'planning', 'internt', 'viktigt'])
   assert.deepEqual(service.dependencies, [
@@ -429,6 +431,25 @@ test('annotationer under idp.simonbrundin.com överstyr metadata', () => {
   ])
   assert.equal(service.links.find(link => link.kind === 'docs')?.url, 'https://docs.example.com/plan')
   assert.equal(service.links.find(link => link.kind === 'runbook')?.url, 'https://runbook.example.com/plan')
+})
+
+test('slo-annotationen tolkar procent och ignorerar ogiltiga värden', () => {
+  const serviceWithSlo = (slo: string | undefined) =>
+    buildCatalog(sources({
+      kustomizations: [
+        kustomization('plan', {
+          annotations: slo === undefined ? {} : { 'idp.simonbrundin.com/slo': slo },
+        }),
+      ],
+    })).services[0]!
+
+  assert.equal(serviceWithSlo('99.95').slo, 99.95)
+  assert.equal(serviceWithSlo('99,9%').slo, 99.9)
+  assert.equal(serviceWithSlo('99.9 %').slo, 99.9)
+  assert.equal(serviceWithSlo('0').slo, null)
+  assert.equal(serviceWithSlo('100').slo, null)
+  assert.equal(serviceWithSlo('abc').slo, null)
+  assert.equal(serviceWithSlo(undefined).slo, null)
 })
 
 test('plattformskustomizationer blir platform och tar inte med kluster-workloads', () => {

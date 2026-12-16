@@ -18,6 +18,10 @@ export interface UptimeKumaMonitor {
 	responseTime: number | null;
 	/** Upptid senaste dygnet i procent (0-100), null när den inte är publicerad. */
 	uptime1d: number | null;
+	/** Upptid senaste 30 dagarna i procent (0-100), null när den inte är publicerad. */
+	uptime30d: number | null;
+	/** Upptid senaste 365 dagarna i procent (0-100), null när den inte är publicerad. */
+	uptime365d: number | null;
 	/** Dagar kvar till monitorerns TLS-certifikat går ut, null när den inte är publicerad. */
 	certDaysRemaining: number | null;
 }

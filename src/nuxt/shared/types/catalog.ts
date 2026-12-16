@@ -57,6 +57,8 @@ export interface CatalogService {
 	lifecycle: CatalogLifecycle;
 	system: string;
 	tier: number | null;
+	/** SLO-mål i procent från idp.simonbrundin.com/slo, null = härleds från tier. */
+	slo: number | null;
 	tags: string[];
 	links: CatalogLink[];
 	dependencies: CatalogDependency[];

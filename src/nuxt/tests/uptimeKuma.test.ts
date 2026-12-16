@@ -23,6 +23,7 @@ monitor_status{monitor_id="1",monitor_name="api",monitor_url="https://api.exampl
 monitor_response_time{monitor_id="1",monitor_name="api",monitor_url="https://api.example.com",monitor_type="http"} 42
 monitor_uptime_ratio{monitor_id="1",monitor_name="api",monitor_url="https://api.example.com",window="1d"} 0.9999
 monitor_uptime_ratio{monitor_id="1",monitor_name="api",monitor_url="https://api.example.com",window="30d"} 0.99
+monitor_uptime_ratio{monitor_id="1",monitor_name="api",monitor_url="https://api.example.com",window="365d"} 0.95
 monitor_cert_days_remaining{monitor_id="1",monitor_name="api",monitor_url="https://api.example.com"} 47
 monitor_status{monitor_id="2",monitor_name="sajt",monitor_url="https://simonbrundin.com",monitor_type="http"} 0
 monitor_response_time{monitor_id="2",monitor_name="sajt",monitor_url="https://simonbrundin.com",monitor_type="http"} 3500
@@ -40,6 +41,8 @@ function monitor(overrides: Partial<UptimeKumaMonitor>): UptimeKumaMonitor {
     status: 1,
     responseTime: null,
     uptime1d: null,
+    uptime30d: null,
+    uptime365d: null,
     certDaysRemaining: null,
     ...overrides
   }
@@ -63,14 +66,17 @@ test('kopplar svarstid, upptid och certdagar till rätt monitor', () => {
   assert.equal(api.status, 1)
   assert.equal(api.responseTime, 42)
   assert.equal(api.uptime1d, 99.99)
+  assert.equal(api.uptime30d, 99)
+  assert.equal(api.uptime365d, 95)
   assert.equal(api.certDaysRemaining, 47)
 })
 
-test('läser bara 1d-fönstret av upptid', () => {
+test('läser upptid per fönster utan att fönstren skriver över varandra', () => {
   const api = parsePrometheusMetrics(METRICS).monitors.find(entry => entry.id === '1')
 
-  // 30d-fönstret är 0.99 - hade det lästs sist hade upptiden blivit 99.
   assert.equal(api?.uptime1d, 99.99)
+  assert.equal(api?.uptime30d, 99)
+  assert.equal(api?.uptime365d, 95)
 })
 
 test('räknar samman monitorerna per status', () => {

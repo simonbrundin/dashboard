@@ -21,6 +21,8 @@ function monitor(overrides: Partial<UptimeKumaMonitor>): UptimeKumaMonitor {
     status: 1,
     responseTime: null,
     uptime1d: null,
+    uptime30d: null,
+    uptime365d: null,
     certDaysRemaining: null,
     ...overrides,
   }

@@ -60,6 +60,12 @@ const baseLinks: NavigationMenuItem[] = [
         onSelect: close
       },
       {
+        label: 'Tillförlitlighet',
+        icon: 'i-lucide-activity',
+        to: '/katalog/slo',
+        onSelect: close
+      },
+      {
         label: 'Ägare',
         icon: 'i-lucide-users',
         to: '/katalog/agare',

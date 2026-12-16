@@ -206,6 +206,13 @@ function parseTier(value?: string): number | null {
 	return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
+/** SLO-mål i procent (idp.simonbrundin.com/slo), t.ex. "99.9" eller "99,9%". */
+function parseSloTarget(value?: string): number | null {
+	if (!value) return null;
+	const parsed = Number.parseFloat(value.replace(/%/g, "").replace(",", ".").trim());
+	return Number.isFinite(parsed) && parsed > 0 && parsed < 100 ? parsed : null;
+}
+
 /**
  * Ikonnamn accepteras som Lucide-shorthand ("rocket"), Iconify-namn
  * ("i-lucide-rocket", "i-simple-icons-github") eller kanoniskt
@@ -508,6 +515,7 @@ export function buildCatalog(sources: CatalogSources): CatalogOverview {
 			?? normalizeIconName(metadataValue(metadataSources, "icon"))
 			?? defaultIcon(type);
 		const tier = parseTier(metadataValue(metadataSources, "tier"));
+		const slo = parseSloTarget(metadataValue(metadataSources, "slo"));
 		const description =
 			metadataValue(metadataSources, "description")
 			?? repository?.description
@@ -586,6 +594,7 @@ export function buildCatalog(sources: CatalogSources): CatalogOverview {
 			lifecycle,
 			system,
 			tier,
+			slo,
 			tags,
 			links,
 			dependencies,

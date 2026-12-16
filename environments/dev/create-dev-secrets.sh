@@ -137,6 +137,41 @@ KUBECONFIG
     fi
 fi
 
+# ---------------------------------------------------------------------
+# Uptime Kuma (tillförlitlighetsvyn /katalog/slo, larmvyn och startsidans
+# monitor-widget).
+#
+# Dev-podden kan inte nå prod-klustrets interna service-DNS, så den
+# publika URL:en används - samma /metrics-endpoint med API-nyckeln som
+# Basic auth. Nyckeln läses ur prod-secretet dashboard-uptime-kuma.
+# ---------------------------------------------------------------------
+if kubectl --context admin@cluster1 version >/dev/null 2>&1; then
+    kuma_key="$(kubectl --context admin@cluster1 get secret dashboard-uptime-kuma \
+        --namespace dashboard -o jsonpath='{.data.NUXT_UPTIME_KUMA_API_KEY}' 2>/dev/null \
+        | base64 -d)" || true
+
+    if [ -n "$kuma_key" ]; then
+        kuma_url="https://uptime.simonbrundin.com"
+
+        if kubectl "${context_args[@]}" get secret "$SECRET" \
+            --namespace "$NAMESPACE" >/dev/null 2>&1; then
+            kubectl "${context_args[@]}" patch secret "$SECRET" \
+                --namespace "$NAMESPACE" --type merge \
+                -p "{\"data\":{\"NUXT_UPTIME_KUMA_URL\":\"$(printf %s "$kuma_url" | base64 | tr -d '\n')\",\"NUXT_UPTIME_KUMA_API_KEY\":\"$(printf %s "$kuma_key" | base64 | tr -d '\n')\"}}" >/dev/null
+        else
+            kubectl "${context_args[@]}" create secret generic "$SECRET" \
+                --namespace "$NAMESPACE" \
+                --from-literal=NUXT_UPTIME_KUMA_URL="$kuma_url" \
+                --from-literal=NUXT_UPTIME_KUMA_API_KEY="$kuma_key" \
+                --dry-run=client -o yaml | kubectl "${context_args[@]}" apply -f - >/dev/null
+        fi
+
+        echo "secret $SECRET uppdaterad med Uptime Kuma-uppgifter"
+    else
+        echo "varning: kunde inte läsa Uptime Kuma-nyckeln - /katalog/slo visar felvy i dev"
+    fi
+fi
+
 # Podden läser secreten vid start - en ändrad token syns först efter en
 # omstart.
 if kubectl "${context_args[@]}" get deployment dashboard-app \

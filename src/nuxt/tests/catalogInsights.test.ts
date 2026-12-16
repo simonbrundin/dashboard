@@ -29,6 +29,7 @@ function service(
     lifecycle: 'production',
     system: 'apps',
     tier: null,
+    slo: null,
     tags: [],
     links: [],
     dependencies: [],

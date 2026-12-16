@@ -9,11 +9,23 @@ import type {
   CatalogStatus,
 } from '#shared/types/catalog'
 import type { CatalogServiceDetail } from '#shared/types/catalogInsights'
+import type { SloStatus } from '#shared/types/slo'
+import type { UptimeKumaResponse } from '#shared/types/uptimeKuma'
 import { isFullCommitSha } from '#shared/utils/catalogActions'
 import {
   buildServiceDetail,
   catalogComponentPath,
 } from '#shared/utils/catalogInsights'
+import {
+  formatBudgetRemaining,
+  formatDowntime,
+  sloForService,
+  sloStatusLabel,
+} from '#shared/utils/slo'
+import {
+  formatCertDays,
+  formatUptime,
+} from '#shared/utils/uptimeKuma'
 
 const route = useRoute()
 const toast = useToast()
@@ -27,10 +39,57 @@ const { data, error, status, refresh } = await useFetch<CatalogOverview>('/api/c
   lazy: true,
 })
 
+const { data: uptime } = await useFetch<UptimeKumaResponse>('/api/uptime-kuma', {
+  lazy: true,
+})
+
 const detail = computed<CatalogServiceDetail | null>(() =>
   data.value ? buildServiceDetail(data.value, componentId.value) : null,
 )
 const service = computed(() => detail.value?.service ?? null)
+
+// Tillförlitlighet: Uptime Kuma-monitorn får tjänstens 30-dagarsupptid och
+// tjänstens tier (eller slo-annotation) sätter målet.
+const reliability = computed(() => {
+  if (!service.value) return null
+  const monitors = uptime.value?.ok ? uptime.value.monitors : []
+  return sloForService(service.value, monitors)
+})
+const reliabilityCards = computed(() => {
+  const current = reliability.value
+  const monitor = current?.monitor
+  const budget = current?.budget
+  if (!current || !monitor || !budget) return null
+
+  return {
+    monitorName: monitor.name,
+    status: budget.status,
+    target: formatUptime(budget.target),
+    uptime30d: formatUptime(monitor.uptime30d),
+    uptime1d: monitor.uptime1d === null ? null : formatUptime(monitor.uptime1d),
+    allowedDowntime: formatDowntime(budget.allowedDowntimeMinutes),
+    downtime: formatDowntime(budget.downtimeMinutes),
+    budgetRemaining: formatBudgetRemaining(budget),
+    certDays: formatCertDays(monitor.certDaysRemaining),
+    barWidth: budget.budgetUsedRatio === null
+      ? null
+      : Math.min(100, Math.max(0, budget.budgetUsedRatio * 100)),
+  }
+})
+
+function sloColor(value: SloStatus): 'success' | 'warning' | 'error' | 'neutral' {
+  if (value === 'ok') return 'success'
+  if (value === 'at-risk') return 'warning'
+  if (value === 'breached') return 'error'
+  return 'neutral'
+}
+
+function sloBarColor(value: SloStatus) {
+  if (value === 'ok') return 'bg-success'
+  if (value === 'at-risk') return 'bg-warning'
+  if (value === 'breached') return 'bg-error'
+  return 'bg-elevated'
+}
 const repository = computed(() =>
   data.value?.repositories.find(
     item => item.id === componentId.value || item.name === componentId.value,
@@ -395,6 +454,94 @@ variant="subtle">
             >
               {{ link.label }}
             </UButton>
+          </div>
+        </section>
+
+        <section v-if="reliability">
+          <div class="flex items-center justify-between gap-3 mb-3">
+            <h2 class="text-lg font-medium">
+              Tillförlitlighet
+            </h2>
+            <UBadge
+              v-if="reliabilityCards"
+              :color="sloColor(reliabilityCards.status)"
+              variant="subtle"
+              size="xs"
+            >
+              {{ sloStatusLabel(reliabilityCards.status) }}
+            </UBadge>
+          </div>
+
+          <div
+            v-if="reliabilityCards"
+            class="grid grid-cols-2 lg:grid-cols-4 gap-4"
+          >
+            <div class="p-4 rounded-lg border border-default">
+              <p class="text-xs text-muted">
+                Upptid 30 d
+              </p>
+              <p class="font-mono text-sm mt-1">
+                {{ reliabilityCards.uptime30d }}
+              </p>
+              <p v-if="reliabilityCards.uptime1d" class="text-xs text-muted">
+                1 d: {{ reliabilityCards.uptime1d }}
+              </p>
+            </div>
+            <div class="p-4 rounded-lg border border-default">
+              <p class="text-xs text-muted">
+                SLO-mål
+              </p>
+              <p class="font-mono text-sm mt-1">
+                {{ reliabilityCards.target }}
+              </p>
+              <p class="text-xs text-muted">
+                Tillåten nedtid {{ reliabilityCards.allowedDowntime }}/30 d
+              </p>
+            </div>
+            <div class="p-4 rounded-lg border border-default">
+              <p class="text-xs text-muted">
+                Felbudget
+              </p>
+              <p class="text-sm mt-1">
+                {{ reliabilityCards.budgetRemaining }}
+              </p>
+              <div
+                v-if="reliabilityCards.barWidth !== null"
+                class="h-1.5 rounded-full bg-elevated mt-2 overflow-hidden"
+              >
+                <div
+                  class="h-full rounded-full"
+                  :class="sloBarColor(reliabilityCards.status)"
+                  :style="{ width: `${reliabilityCards.barWidth}%` }"
+                />
+              </div>
+              <p class="text-xs text-muted mt-1">
+                Nedtid {{ reliabilityCards.downtime }}
+              </p>
+            </div>
+            <div class="p-4 rounded-lg border border-default">
+              <p class="text-xs text-muted">
+                Certifikat
+              </p>
+              <p class="font-mono text-sm mt-1">
+                {{ reliabilityCards.certDays }}
+              </p>
+              <p class="text-xs text-muted">
+                {{ reliabilityCards.monitorName }}
+              </p>
+            </div>
+          </div>
+
+          <div
+            v-else
+            class="rounded-lg border border-default p-4 text-sm text-muted"
+          >
+            Ingen Uptime Kuma-monitor bevakar
+            <code class="text-xs">{{ reliability.url }}</code>.
+            <NuxtLink to="/katalog/slo" class="text-primary hover:underline">
+              Tillförlitlighet
+            </NuxtLink>
+            visar tjänster som saknar monitor.
           </div>
         </section>
 
