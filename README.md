@@ -151,6 +151,16 @@ Sidan `/status` samlar Uptime Kuma-monitorer, Flux-avvikelser och degraderade
 tjänster. Den globala sökningen (Ctrl/Cmd-K) hämtar dessutom tjänster,
 komponenter, dokumentation, öppna PR:er, deployments och monitorer.
 
+## Larm (/larm)
+
+Sidan `/larm` visar aktiva larm från Prometheus (`/api/v1/alerts`) och
+Alertmanager (`/api/v2/alerts`, `/api/v2/silences`): allvarlighetsgrad,
+firing/pending, sedan-när, tystade/inhiberade larm, aktiva tystnader och
+runbook-länkar. Källorna läses via Kubernetes service-proxy i namespace
+`kube-prometheus-stack`, så dashboardens ClusterRole behöver `services/proxy`
+(get) i prod - se `environments/base/cluster-role.yaml`. `severity=none`
+(Watchdog/InfoInhibitor) döljs som standard i vyn.
+
 ## DORA metrics (/dora)
 
 Sidan `/dora` visar de fyra DORA-måtten per applikation som deployas av

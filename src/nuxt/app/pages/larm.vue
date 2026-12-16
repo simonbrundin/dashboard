@@ -1,0 +1,448 @@
+<script setup lang="ts">
+import type {
+  AlertItem,
+  AlertsResponse,
+  AlertSeverity,
+} from '#shared/types/alerts'
+import { sortAlerts } from '#shared/utils/alerts'
+
+useHead({
+  title: 'Larm | Dashboard',
+  meta: [
+    {
+      name: 'description',
+      content:
+        'Aktiva larm från Prometheus och Alertmanager med allvarlighetsgrad, ålder, tystnader och runbook-länkar.',
+    },
+  ],
+})
+
+const { data, error, status, refresh } = await useFetch<AlertsResponse>('/api/alerts', {
+  lazy: true,
+})
+
+const search = ref('')
+const severityFilter = ref('all')
+const stateFilter = ref('all')
+const includeNone = ref(false)
+
+const alerts = computed(() => data.value?.alerts ?? [])
+const summary = computed(() => data.value?.summary)
+
+const severityOptions = [
+  { label: 'Alla allvarlighetsgrader', value: 'all' },
+  { label: 'Kritiska', value: 'critical' },
+  { label: 'Varningar', value: 'warning' },
+  { label: 'Info', value: 'info' },
+  { label: 'Okänd', value: 'unknown' },
+  { label: 'None', value: 'none' },
+]
+
+const stateOptions = [
+  { label: 'Alla tillstånd', value: 'all' },
+  { label: 'Firing', value: 'firing' },
+  { label: 'Pending', value: 'pending' },
+]
+
+const hiddenNoneCount = computed(() =>
+  alerts.value.filter(alert => alert.severity === 'none').length,
+)
+
+const filteredAlerts = computed(() => {
+  const query = search.value.trim().toLowerCase()
+  return sortAlerts(
+    alerts.value.filter((alert) => {
+      if (
+        !includeNone.value
+        && severityFilter.value === 'all'
+        && alert.severity === 'none'
+      ) {
+        return false
+      }
+      if (severityFilter.value !== 'all' && alert.severity !== severityFilter.value) {
+        return false
+      }
+      if (stateFilter.value !== 'all' && alert.state !== stateFilter.value) {
+        return false
+      }
+      if (!query) return true
+      return [
+        alert.alertname,
+        alert.summary ?? '',
+        alert.description ?? '',
+        ...Object.values(alert.labels),
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(query)
+    }),
+  )
+})
+
+const stats = computed(() => {
+  const counts = summary.value
+  return [
+    {
+      label: 'Firing',
+      value: counts?.firing ?? 0,
+      icon: 'i-lucide-siren',
+      tone: counts?.firing ? 'text-error' : 'text-muted',
+    },
+    {
+      label: 'Kritiska',
+      value: counts?.critical ?? 0,
+      icon: 'i-lucide-circle-alert',
+      tone: counts?.critical ? 'text-error' : 'text-muted',
+    },
+    {
+      label: 'Varningar',
+      value: counts?.warning ?? 0,
+      icon: 'i-lucide-triangle-alert',
+      tone: counts?.warning ? 'text-warning' : 'text-muted',
+    },
+    {
+      label: 'Pending',
+      value: counts?.pending ?? 0,
+      icon: 'i-lucide-clock',
+      tone: counts?.pending ? 'text-info' : 'text-muted',
+    },
+    {
+      label: 'Tystade larm',
+      value: counts?.silenced ?? 0,
+      icon: 'i-lucide-bell-off',
+      tone: 'text-muted',
+    },
+    {
+      label: 'Aktiva tystnader',
+      value: counts?.activeSilences ?? 0,
+      icon: 'i-lucide-volume-x',
+      tone: counts?.activeSilences ? 'text-info' : 'text-muted',
+    },
+  ]
+})
+
+const severityLabels: Record<AlertSeverity, string> = {
+  critical: 'Kritisk',
+  warning: 'Varning',
+  info: 'Info',
+  none: 'None',
+  unknown: 'Okänd',
+}
+
+function severityColor(severity: AlertSeverity) {
+  if (severity === 'critical') return 'error'
+  if (severity === 'warning') return 'warning'
+  if (severity === 'info') return 'info'
+  return 'neutral'
+}
+
+function stateColor(state: AlertItem['state']) {
+  return state === 'firing' ? 'error' : 'warning'
+}
+
+const CONTEXT_LABEL_KEYS = [
+  'namespace',
+  'node',
+  'pod',
+  'container',
+  'persistentvolumeclaim',
+  'job_name',
+  'device',
+  'mountpoint',
+]
+
+function contextLabels(alert: AlertItem): string[] {
+  return CONTEXT_LABEL_KEYS
+    .filter(key => Boolean(alert.labels[key]))
+    .slice(0, 5)
+    .map(key => `${key}=${alert.labels[key]}`)
+}
+
+function matcherLabel(matcher: { name: string; value: string; isRegex: boolean; isEqual: boolean }) {
+  const operator = matcher.isEqual ? (matcher.isRegex ? '=~' : '=') : '!='
+  return `${matcher.name}${operator}${matcher.value}`
+}
+
+// Tidsstämplar räknas först efter mount - server och klient ska hydrera samma sträng.
+const mounted = ref(false)
+onMounted(() => {
+  mounted.value = true
+})
+
+function relativeTime(date?: string | null) {
+  if (!date) return '-'
+  const parsed = new Date(date)
+  if (Number.isNaN(parsed.getTime())) return '-'
+
+  if (!mounted.value) {
+    return `${parsed.toISOString().slice(0, 16).replace('T', ' ')} UTC`
+  }
+
+  const diffMs = Date.now() - parsed.getTime()
+  const minutes = Math.floor(Math.abs(diffMs) / 60000)
+  const prefix = diffMs < 0 ? 'om ' : ''
+  if (minutes < 1) return diffMs < 0 ? 'om en stund' : 'nyss'
+  if (minutes < 60) return `${prefix}${Math.max(1, minutes)} min`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${prefix}${hours} tim`
+  const days = Math.floor(hours / 24)
+  return `${prefix}${days} ${days === 1 ? 'dag' : 'dagar'}`
+}
+</script>
+
+<template>
+  <UDashboardPanel id="larm">
+    <template #header>
+      <UDashboardNavbar title="Larm">
+        <template #leading>
+          <UDashboardSidebarCollapse />
+        </template>
+        <template #right>
+          <UButton
+            icon="i-lucide-refresh-cw"
+            color="neutral"
+            variant="ghost"
+            :loading="status === 'pending'"
+            @click="refresh()"
+          />
+        </template>
+      </UDashboardNavbar>
+    </template>
+
+    <template #body>
+      <div v-if="error && !data" class="flex flex-col items-center justify-center py-12 gap-4">
+        <UIcon name="i-lucide-circle-x" class="size-12 text-error" />
+        <p class="font-medium">
+          Kunde inte läsa larmen
+        </p>
+        <p class="text-sm text-muted">
+          {{ error.message }}
+        </p>
+      </div>
+
+      <div v-else class="flex flex-col gap-8">
+        <div class="rounded-lg border border-default p-4 text-sm leading-6">
+          <p class="text-muted">
+            Larmen läses live från Prometheus (<code class="text-xs">/api/v1/alerts</code>)
+            och Alertmanager (<code class="text-xs">/api/v2/alerts</code> och
+            <code class="text-xs">/api/v2/silences</code>). Prometheus ser även
+            <code class="text-xs">pending</code>-larm innan de når Alertmanager.
+            <code class="text-xs">severity=none</code> (Watchdog/InfoInhibitor) döljs
+            som standard.
+          </p>
+        </div>
+
+        <UAlert
+          v-if="data?.errors.length"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-triangle-alert"
+          title="Vissa larmkällor kunde inte läsas"
+          :description="data.errors.join(' · ')"
+        />
+
+        <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
+          <div
+            v-for="stat in stats"
+            :key="stat.label"
+            class="flex items-center gap-3 p-4 rounded-lg border border-default"
+          >
+            <UIcon :name="stat.icon" class="size-8 shrink-0" :class="stat.tone" />
+            <div>
+              <p class="text-2xl font-semibold leading-none">
+                {{ stat.value }}
+              </p>
+              <p class="text-sm text-muted mt-1">
+                {{ stat.label }}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <section>
+          <div class="flex flex-wrap items-end justify-between gap-3 mb-3">
+            <div>
+              <h2 class="text-lg font-medium">
+                Aktiva larm
+              </h2>
+              <p class="text-sm text-muted">
+                {{ filteredAlerts.length }} av {{ alerts.length }} larm visas.
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-3">
+              <UInput
+                v-model="search"
+                placeholder="Sök larm, namespace, pod..."
+                icon="i-lucide-search"
+                class="w-64"
+              />
+              <USelect v-model="severityFilter" :items="severityOptions" class="w-48" />
+              <USelect v-model="stateFilter" :items="stateOptions" class="w-40" />
+              <UButton
+                v-if="hiddenNoneCount"
+                :variant="includeNone ? 'solid' : 'outline'"
+                :color="includeNone ? 'primary' : 'neutral'"
+                size="sm"
+                icon="i-lucide-eye"
+                @click="includeNone = !includeNone"
+              >
+                {{ includeNone ? 'Dölj' : 'Visa' }} severity=none ({{ hiddenNoneCount }})
+              </UButton>
+            </div>
+          </div>
+
+          <div v-if="status === 'pending' && !data" class="flex items-center gap-2 py-4 text-sm text-muted">
+            <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />
+            Läser larm…
+          </div>
+          <p v-else-if="!filteredAlerts.length" class="p-4 rounded-lg border border-default flex items-center gap-2 text-sm">
+            <UIcon name="i-lucide-circle-check" class="size-4 text-success" />
+            Inga larm matchar filtren.
+          </p>
+          <div v-else class="space-y-3">
+            <article
+              v-for="alert in filteredAlerts"
+              :key="alert.id"
+              class="rounded-lg border border-default p-4 flex flex-col gap-2"
+              :class="alert.severity === 'critical' && alert.state === 'firing' ? 'border-error/40 bg-error/5' : ''"
+            >
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-2 min-w-0">
+                  <UBadge :color="severityColor(alert.severity)" variant="subtle" size="xs">
+                    {{ severityLabels[alert.severity] }}
+                  </UBadge>
+                  <UBadge :color="stateColor(alert.state)" variant="subtle" size="xs">
+                    {{ alert.state }}
+                  </UBadge>
+                  <span class="font-medium text-highlighted break-words">
+                    {{ alert.alertname }}
+                  </span>
+                  <UBadge
+                    v-if="alert.silenced"
+                    color="neutral"
+                    variant="subtle"
+                    size="xs"
+                  >
+                    <UIcon name="i-lucide-bell-off" class="size-3" />
+                    Tystad
+                  </UBadge>
+                  <UBadge
+                    v-if="alert.inhibited"
+                    color="neutral"
+                    variant="subtle"
+                    size="xs"
+                  >
+                    <UIcon name="i-lucide-shield" class="size-3" />
+                    Inhibierad
+                  </UBadge>
+                </div>
+                <span class="text-xs text-muted shrink-0">
+                  {{ relativeTime(alert.activeAt) }}
+                </span>
+              </div>
+
+              <p v-if="alert.summary" class="text-sm text-highlighted">
+                {{ alert.summary }}
+              </p>
+              <p
+                v-if="alert.description && alert.description !== alert.summary"
+                class="text-sm text-muted break-words"
+              >
+                {{ alert.description }}
+              </p>
+
+              <div
+                v-if="contextLabels(alert).length"
+                class="flex flex-wrap items-center gap-1.5"
+              >
+                <UBadge
+                  v-for="label in contextLabels(alert)"
+                  :key="label"
+                  color="neutral"
+                  variant="subtle"
+                  size="xs"
+                  class="font-mono"
+                >
+                  {{ label }}
+                </UBadge>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-default">
+                <span v-if="alert.activeAt" class="text-xs text-muted">
+                  Aktiv sedan {{ relativeTime(alert.activeAt) }}
+                </span>
+                <span v-if="alert.value" class="text-xs text-muted font-mono">
+                  värde {{ alert.value }}
+                </span>
+                <UButton
+                  v-if="alert.runbookUrl"
+                  :to="alert.runbookUrl"
+                  target="_blank"
+                  size="xs"
+                  variant="subtle"
+                  color="neutral"
+                  icon="i-lucide-book-open"
+                  class="ml-auto"
+                >
+                  Runbook
+                </UButton>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <section>
+          <h2 class="text-lg font-medium mb-1">
+            Tystnader
+          </h2>
+          <p class="text-sm text-muted mb-3">
+            Aktiva tystnader i Alertmanager.
+          </p>
+          <p
+            v-if="!data?.silences.length"
+            class="p-4 rounded-lg border border-default flex items-center gap-2 text-sm"
+          >
+            <UIcon name="i-lucide-volume-2" class="size-4 text-muted" />
+            Inga aktiva tystnader.
+          </p>
+          <div v-else class="space-y-2">
+            <div
+              v-for="silence in data?.silences ?? []"
+              :key="silence.id"
+              class="rounded-lg border border-default p-4 flex flex-col gap-2"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-2">
+                  <UBadge color="info" variant="subtle" size="xs">
+                    {{ silence.state }}
+                  </UBadge>
+                  <span class="text-sm font-medium text-highlighted">
+                    {{ silence.comment || 'Tystnad utan kommentar' }}
+                  </span>
+                </div>
+                <span class="text-xs text-muted">
+                  {{ silence.createdBy }}
+                </span>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <UBadge
+                  v-for="(matcher, index) in silence.matchers"
+                  :key="`${silence.id}-${matcher.name}-${index}`"
+                  color="neutral"
+                  variant="subtle"
+                  size="xs"
+                  class="font-mono"
+                >
+                  {{ matcherLabel(matcher) }}
+                </UBadge>
+              </div>
+              <p v-if="silence.endsAt" class="text-xs text-muted">
+                Går ut {{ relativeTime(silence.endsAt) }}
+              </p>
+            </div>
+          </div>
+        </section>
+      </div>
+    </template>
+  </UDashboardPanel>
+</template>

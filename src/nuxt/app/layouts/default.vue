@@ -32,6 +32,12 @@ const baseLinks: NavigationMenuItem[] = [
     onSelect: close
   },
   {
+    label: 'Larm',
+    icon: 'i-lucide-bell-ring',
+    to: '/larm',
+    onSelect: close
+  },
+  {
     label: 'Katalog',
     icon: 'i-lucide-library-big',
     children: [

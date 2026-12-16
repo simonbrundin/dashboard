@@ -1,0 +1,300 @@
+// Läser Prometheus /api/v1/alerts och Alertmanager /api/v2/alerts|silences.
+// Rena hjälpfunktioner - testas med node --test.
+
+import type {
+	AlertItem,
+	AlertSeverity,
+	AlertSilence,
+	AlertSilenceMatcher,
+	AlertsSummary,
+} from "#shared/types/alerts";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function stringRecord(value: unknown): Record<string, string> {
+	if (!isRecord(value)) return {};
+	const result: Record<string, string> = {};
+	for (const [key, item] of Object.entries(value)) {
+		if (typeof item === "string") result[key] = item;
+	}
+	return result;
+}
+
+function stringValue(value: unknown): string | null {
+	return typeof value === "string" && value.trim() ? value : null;
+}
+
+export function normalizeSeverity(value?: string | null): AlertSeverity {
+	const normalized = value?.toLowerCase();
+	if (
+		normalized === "critical"
+		|| normalized === "warning"
+		|| normalized === "info"
+		|| normalized === "none"
+	) {
+		return normalized;
+	}
+	return "unknown";
+}
+
+/** Stabil nyckel för samma larmuppsättning mellan Prometheus och Alertmanager. */
+export function alertLabelSignature(labels: Record<string, string>): string {
+	return Object.keys(labels)
+		.sort((a, b) => a.localeCompare(b))
+		.map((key) => `${key}=${labels[key]}`)
+		.join(",");
+}
+
+interface PrometheusAlertInput {
+	labels?: unknown;
+	annotations?: unknown;
+	state?: unknown;
+	activeAt?: unknown;
+	value?: unknown;
+}
+
+interface AlertmanagerAlertInput {
+	labels?: unknown;
+	annotations?: unknown;
+	startsAt?: unknown;
+	endsAt?: unknown;
+	status?: {
+		state?: unknown;
+		silencedBy?: unknown;
+		inhibitedBy?: unknown;
+	};
+	fingerprint?: unknown;
+}
+
+interface AlertmanagerAlert {
+	labels: Record<string, string>;
+	annotations: Record<string, string>;
+	startsAt: string | null;
+	endsAt: string | null;
+	state: string | null;
+	silencedBy: string[];
+	inhibitedBy: string[];
+	fingerprint: string | null;
+}
+
+function stringArray(value: unknown): string[] {
+	return Array.isArray(value)
+		? value.filter((item): item is string => typeof item === "string")
+		: [];
+}
+
+function toPrometheusAlert(input: PrometheusAlertInput): AlertItem | null {
+	if (!isRecord(input)) return null;
+	const labels = stringRecord(input.labels);
+	const annotations = stringRecord(input.annotations);
+	const alertname = labels.alertname?.trim();
+	if (!alertname) return null;
+
+	return {
+		id: alertLabelSignature(labels),
+		alertname,
+		severity: normalizeSeverity(labels.severity),
+		state: input.state === "pending" ? "pending" : "firing",
+		activeAt: stringValue(input.activeAt),
+		value: typeof input.value === "string" ? input.value : null,
+		labels,
+		annotations,
+		summary: stringValue(annotations.summary),
+		description: stringValue(annotations.description),
+		runbookUrl: stringValue(annotations.runbook_url) ?? stringValue(annotations.runbook),
+		silenced: false,
+		inhibited: false,
+		silenceIds: [],
+	};
+}
+
+export function parsePrometheusAlerts(payload: unknown): AlertItem[] {
+	if (!isRecord(payload) || payload.status !== "success" || !isRecord(payload.data)) {
+		return [];
+	}
+	const rawAlerts = payload.data.alerts;
+	if (!Array.isArray(rawAlerts)) return [];
+
+	const alerts: AlertItem[] = [];
+	for (const raw of rawAlerts) {
+		const alert = toPrometheusAlert(raw as PrometheusAlertInput);
+		if (alert) alerts.push(alert);
+	}
+	return alerts;
+}
+
+function toAlertmanagerAlert(input: AlertmanagerAlertInput): AlertmanagerAlert | null {
+	if (!isRecord(input)) return null;
+	const labels = stringRecord(input.labels);
+	if (!labels.alertname) return null;
+	const status = isRecord(input.status) ? input.status : {};
+	return {
+		labels,
+		annotations: stringRecord(input.annotations),
+		startsAt: stringValue(input.startsAt),
+		endsAt: stringValue(input.endsAt),
+		state: stringValue(status.state),
+		silencedBy: stringArray(status.silencedBy),
+		inhibitedBy: stringArray(status.inhibitedBy),
+		fingerprint: stringValue(input.fingerprint),
+	};
+}
+
+export function parseAlertmanagerAlerts(payload: unknown): AlertmanagerAlert[] {
+	if (!Array.isArray(payload)) return [];
+	return payload
+		.map((item) => toAlertmanagerAlert(item as AlertmanagerAlertInput))
+		.filter((item): item is AlertmanagerAlert => item !== null);
+}
+
+/**
+ * Prometheus är huvudkällan (den ser även pending-larm innan de når
+ * Alertmanager). Alertmanager-status berikar med silenced/inhibited, och
+ * Alertmanager-larm som saknas i Prometheus-svaret läggs till.
+ */
+export function mergeAlerts(
+	prometheusAlerts: readonly AlertItem[],
+	alertmanagerAlerts: readonly AlertmanagerAlert[],
+): AlertItem[] {
+	const bySignature = new Map<string, AlertmanagerAlert>();
+	for (const alert of alertmanagerAlerts) {
+		bySignature.set(alertLabelSignature(alert.labels), alert);
+	}
+
+	const merged: AlertItem[] = [];
+	const seen = new Set<string>();
+
+	for (const alert of prometheusAlerts) {
+		const signature = alertLabelSignature(alert.labels);
+		const fromAlertmanager = bySignature.get(signature);
+		seen.add(signature);
+		merged.push({
+			...alert,
+			silenced: (fromAlertmanager?.silencedBy.length ?? 0) > 0,
+			inhibited: (fromAlertmanager?.inhibitedBy.length ?? 0) > 0,
+			silenceIds: fromAlertmanager?.silencedBy ?? [],
+		});
+	}
+
+	for (const alert of alertmanagerAlerts) {
+		const signature = alertLabelSignature(alert.labels);
+		if (seen.has(signature)) continue;
+		seen.add(signature);
+		const alertname = alert.labels.alertname ?? "okänt larm";
+		merged.push({
+			id: signature,
+			alertname,
+			severity: normalizeSeverity(alert.labels.severity),
+			state: alert.state === "active" ? "firing" : "pending",
+			activeAt: alert.startsAt,
+			value: null,
+			labels: alert.labels,
+			annotations: alert.annotations,
+			summary: stringValue(alert.annotations.summary),
+			description: stringValue(alert.annotations.description),
+			runbookUrl:
+				stringValue(alert.annotations.runbook_url)
+				?? stringValue(alert.annotations.runbook),
+			silenced: alert.silencedBy.length > 0,
+			inhibited: alert.inhibitedBy.length > 0,
+			silenceIds: alert.silencedBy,
+		});
+	}
+
+	return merged;
+}
+
+function parseMatcher(input: unknown): AlertSilenceMatcher | null {
+	if (!isRecord(input) || typeof input.name !== "string") return null;
+	return {
+		name: input.name,
+		value: typeof input.value === "string" ? input.value : "",
+		isRegex: input.isRegex === true,
+		isEqual: input.isEqual !== false,
+	};
+}
+
+export function parseAlertmanagerSilences(payload: unknown): AlertSilence[] {
+	if (!Array.isArray(payload)) return [];
+	const silences: AlertSilence[] = [];
+
+	for (const raw of payload) {
+		if (!isRecord(raw) || typeof raw.id !== "string") continue;
+		const status = isRecord(raw.status) ? raw.status : {};
+		const matchers = Array.isArray(raw.matchers)
+			? raw.matchers
+					.map(parseMatcher)
+					.filter((matcher): matcher is AlertSilenceMatcher => matcher !== null)
+			: [];
+
+		silences.push({
+			id: raw.id,
+			matchers,
+			startsAt: stringValue(raw.startsAt),
+			endsAt: stringValue(raw.endsAt),
+			createdAt: stringValue(raw.createdAt),
+			createdBy: stringValue(raw.createdBy) ?? "okänd",
+			comment: stringValue(raw.comment) ?? "",
+			state: stringValue(status.state) ?? "active",
+		});
+	}
+
+	return silences;
+}
+
+export function activeSilences(
+	silences: readonly AlertSilence[],
+	now: number = Date.now(),
+): AlertSilence[] {
+	return silences.filter((silence) => {
+		if (silence.state === "expired") return false;
+		if (!silence.endsAt) return true;
+		const endsAt = Date.parse(silence.endsAt);
+		return Number.isNaN(endsAt) || endsAt > now;
+	});
+}
+
+export function buildAlertsSummary(
+	alerts: readonly AlertItem[],
+	silences: readonly AlertSilence[],
+	now: number = Date.now(),
+): AlertsSummary {
+	const count = (predicate: (alert: AlertItem) => boolean) =>
+		alerts.filter(predicate).length;
+
+	return {
+		total: alerts.length,
+		firing: count((alert) => alert.state === "firing"),
+		pending: count((alert) => alert.state === "pending"),
+		critical: count((alert) => alert.severity === "critical"),
+		warning: count((alert) => alert.severity === "warning"),
+		info: count((alert) => alert.severity === "info"),
+		none: count((alert) => alert.severity === "none"),
+		silenced: count((alert) => alert.silenced),
+		inhibited: count((alert) => alert.inhibited),
+		activeSilences: activeSilences(silences, now).length,
+	};
+}
+
+const SEVERITY_ORDER: Record<AlertSeverity, number> = {
+	critical: 0,
+	warning: 1,
+	info: 2,
+	unknown: 3,
+	none: 4,
+};
+
+/** Allvarligast först, sedan firing före pending, sedan äldst först. */
+export function sortAlerts(alerts: readonly AlertItem[]): AlertItem[] {
+	return [...alerts].sort((a, b) => {
+		const severity =
+			SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity];
+		if (severity !== 0) return severity;
+		if (a.state !== b.state) return a.state === "firing" ? -1 : 1;
+		const aTime = a.activeAt ?? "";
+		const bTime = b.activeAt ?? "";
+		return aTime.localeCompare(bTime) || a.alertname.localeCompare(b.alertname);
+	});
+}

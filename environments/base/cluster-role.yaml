@@ -63,3 +63,9 @@ rules:
   - apiGroups: ["wgpolicyk8s.io"]
     resources: ["policyreports"]
     verbs: ["get", "list"]
+  # Larmvyn: Prometheus (/api/v1/alerts) och Alertmanager
+  # (/api/v2/alerts, /api/v2/silences) nås via Kubernetes service-proxy.
+  # Bara GET - dashboarden läser larm och tystnader, ändrar inget.
+  - apiGroups: [""]
+    resources: ["services/proxy"]
+    verbs: ["get"]
