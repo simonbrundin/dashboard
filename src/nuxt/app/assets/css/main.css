@@ -285,13 +285,16 @@
 
 /* Port-liknande sidebar (aktiv rad = vit "kort"-rad på ljus grå yta). */
 .port-sidebar [data-slot="label"] {
-  padding: 0.875rem 0.625rem 0.25rem;
   color: var(--ui-text-muted);
   font-size: 0.6875rem;
   font-weight: 500;
   letter-spacing: 0.04em;
   line-height: 1rem;
   text-transform: uppercase;
+}
+
+.port-sidebar [data-slot="list"] > [data-slot="item"] > [data-slot="label"] {
+  padding: 0.875rem 0.625rem 0.25rem;
 }
 
 .port-sidebar [data-slot="link"].text-primary::before {

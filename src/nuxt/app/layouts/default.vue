@@ -282,6 +282,7 @@ const groups = computed(() => [{
       <template #default="{ collapsed }">
         <UDashboardSearchButton
           :collapsed="collapsed"
+          label="Sök…"
           class="bg-default ring-default text-muted"
         />
 
