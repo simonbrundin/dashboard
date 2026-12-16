@@ -45,7 +45,7 @@ uppfyllda krav (0–7), procenten `round(poäng / 7 × 100)`.
 |---|---|---|---|---|
 | 1 | `owner` | Ägare | `owner` är satt och inte `unknown` | `idp.simonbrundin.com/owner` på kustomization/namespace, annars GitHub-ägaren (eller `platform` för infrastructure-repon) |
 | 2 | `description` | Beskrivning | `description` har text | `idp.simonbrundin.com/description`, annars GitHub-repots beskrivning |
-| 3 | `tier` | Tier | `tier` är ett positivt heltal | `idp.simonbrundin.com/tier`, t.ex. `1` |
+| 3 | `tier` | Tier | `tier` är satt till ett positivt heltal | `idp.simonbrundin.com/tier`, t.ex. `1` (se [Vad tier betyder](#vad-tier-betyder)) |
 | 4 | `docs` | Dokumentation | En länk av typen `docs` med URL finns | `idp.simonbrundin.com/docs` (URL:en får sakna `https://`) |
 | 5 | `runbook` | Runbook | En länk av typen `runbook` med URL finns | `idp.simonbrundin.com/runbook` |
 | 6 | `repo` | Git-repo | `repo` eller `repoUrl` är satt | Flux `GitRepository`-URL:en eller GitHub-repot |
@@ -55,7 +55,8 @@ Detaljer som är lätta att missa:
 
 - **Ägare** räknas som saknad om den är tom eller `unknown` (skiftlägesokänsligt).
 - **Tier** måste vara ett positivt heltal; `0`, negativa tal och text ger
-  `null` och därmed underkänt.
+  `null` och därmed underkänt. Värdet måste börja med en siffra - `"1"` och
+  `"1 - kritisk"` tolkas båda som 1, medan `"Tier 1"` blir `null`.
 - **Dokumentation och runbook** räcker det inte att annotationen finns - URL:en
   måste vara icke-tom. En URL utan schema får `https://` automatiskt.
 - **Frisk** är sant för tjänster utan deployments i namespacet (plattformsrepon
@@ -67,6 +68,31 @@ Detaljer som är lätta att missa:
 Alla sju kan åtgärdas med metadata utan att röra tjänstens kod - lägg till
 annotationerna under `idp.simonbrundin.com/` på Flux-kustomizationen (se
 metadatatabellen i dashboard-repots `README.md`).
+
+### Vad tier betyder
+
+Tier är **hur kritisk tjänsten är** - en prioriteringsnivå, inte en teknisk
+kvalitet. Lägre siffra = viktigare tjänst. Skalan är densamma som i vanlig
+service-tiering (ITIL/IDP) och sätts för hand, eftersom bara du vet vilka
+tjänster som får stå still:
+
+| Tier | Typ av tjänst | Vad nivån brukar innebära |
+|---|---|---|
+| 1 | Kritisk | Används av kunder eller blockerar annan drift. Ska ha ägare, runbook, dokumentation och övervakning - och åtgärdas först när något saknas. |
+| 2 | Viktig | Intern tjänst som behövs i vardagen. Samma grundkrav, men tål kortare avbrott. |
+| 3+ | Stödjande | Verktyg, experiment och engångstjänster. Lägre krav på beredskap. |
+
+Poängen med fältet är **prioritering**: scorecarden visar sju likvärdiga kryss
+per tjänst, men tier talar om vilka kryss som är dyrast att missa. En tier
+1-tjänst utan runbook är allvarligare än en tier 3-tjänst utan runbook.
+Värdet visas också som en `Tier 1`-badge i tjänstedetaljen, ägarskapsvyn och
+runbookvyn.
+
+Vad scorecarden faktiskt kontrollerar: att `tier` **finns** (ett positivt
+heltal). Den räknar inte tyngre för tier 1 och sorterar inte efter tier. I dag
+används värdet bara som badge och för mänsklig prioritering - inga larm eller
+filter bygger på det. Sätt det med annotationen
+`idp.simonbrundin.com/tier: "1"` på Flux-kustomizationen.
 
 ## Poäng, gränser och färger
 

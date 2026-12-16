@@ -102,7 +102,7 @@ Metadata kan överstyras per tjänst med annotationer (eller labels) under
 | `system` | System som tjänsten hör till | `apps` / `platform` / `repos` |
 | `lifecycle` | `production`, `experimental` eller `deprecated` | `production` (arkiverat repo blir `deprecated`) |
 | `type` | `service`, `website`, `library`, `tool`, `platform`, `other` | `service` / `platform` |
-| `tier` | Siffra, t.ex. `1` | – |
+| `tier` | Kritikalitet: lägre siffra = viktigare tjänst (1 = kritisk, 2 = viktig, 3+ = stödjande). Se `docs/scorecard.md` | – |
 | `icon` | Ikon för tjänsten: Lucide-namn (`rocket`), `i-lucide-rocket` eller valfritt Iconify-namn som `material-symbols:rocket`/`mdi:home` | Sparad override från UI:t, annars typbaserad standardikon |
 | `tags` | Kommaseparerade taggar (läggs till repots topics) | Repots topics |
 | `depends-on` | Kommaseparerade komponentnamn | Flux `dependsOn` + CNPG-kluster |
