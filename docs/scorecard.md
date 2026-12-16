@@ -46,7 +46,7 @@ uppfyllda krav (0–7), procenten `round(poäng / 7 × 100)`.
 | 2   | `description` | Beskrivning   | `description` har text                   | `idp.simonbrundin.com/description`, annars GitHub-repots beskrivning                                                                   |
 | 3   | `tier`        | Tier          | `tier` är satt till ett positivt heltal  | `idp.simonbrundin.com/tier`, t.ex. `1` (se [Vad tier betyder](#vad-tier-betyder))                                                      |
 | 4   | `docs`        | Dokumentation | En länk av typen `docs` med URL finns    | `idp.simonbrundin.com/docs` (URL:en får sakna `https://`), annars automatiskt om repot har `.md`/`.mdx` i `docs/` - länken går då till `/docs/<repo>` |
-| 5   | `runbook`     | Runbook       | En länk av typen `runbook` med URL finns | `idp.simonbrundin.com/runbook`                                                                                                         |
+| 5   | `runbook`     | Runbook       | En länk av typen `runbook` med URL finns | `idp.simonbrundin.com/runbook` (se [Vad runbook betyder](#vad-runbook-betyder)) |
 | 6   | `repo`        | Git-repo      | `repo` eller `repoUrl` är satt           | Flux `GitRepository`-URL:en eller GitHub-repot                                                                                         |
 | 7   | `healthy`     | Frisk         | Tjänsten är frisk                        | Flux-kustomizationens `Ready`-condition **och** att alla deployments i namespacet har `readyReplicas >= replicas` (och `replicas > 0`) |
 
@@ -60,8 +60,8 @@ Detaljer som är lätta att missa:
   (`/docs/<repo>`) om tjänstens GitHub-repo har minst en `.md`/`.mdx`-fil under
   `docs/`. En `idp.simonbrundin.com/docs`-annotation vinner över den automatiska
   länken. **Runbook** har ingen automatisk motsvarighet - där måste annotationen
-  finnas och URL:en vara icke-tom. En URL utan schema får `https://`
-  automatiskt.
+  finnas och URL:en vara icke-tom (se [Vad runbook betyder](#vad-runbook-betyder)).
+  En URL utan schema får `https://` automatiskt.
 - **Frisk** är sant för tjänster utan deployments i namespacet (plattformsrepon
   hoppar över workload-kollen helt) så länge Flux-kustomizationen är `Ready`.
   En deployment med `replicas <= 0` räknas som inte frisk.
@@ -97,6 +97,37 @@ heltal). Den räknar inte tyngre för tier 1 och sorterar inte efter tier. I dag
 används värdet bara som badge och för mänsklig prioritering - inga larm eller
 filter bygger på det. Sätt det med annotationen
 `idp.simonbrundin.com/tier: "1"` på Flux-kustomizationen.
+
+### Vad runbook betyder
+
+En runbook är en **driftsinstruktion** för tjänsten: stegen någon annan ska
+kunna följa när tjänsten larmar eller är nere, utan att först behöva läsa
+koden. Den svarar på "vad gör jag nu?" - till skillnad från Dokumentation, som
+beskriver vad tjänsten är och hur den används.
+
+En bra runbook brukar innehålla:
+
+- **Symptom och larm** - vad som syns när det är fel (larmnamn, dashboard, logg).
+- **Första kontrollerna** - hur du ser om felet ligger i Flux, podden, databasen
+  eller nätverket.
+- **Återställning** - exakta steg: rollback till föregående image/revision,
+  starta om deployment, återställ databasen från backup, förnya certifikat.
+- **Verifiering** - hur du bekräftar att tjänsten är frisk igen.
+- **Beroenden och ordning** - t.ex. att bootstrap och gateway måste vara friska
+  innan appen.
+- **Eskalering** - vem som äger tjänsten (owner) och hur den kontaktas.
+- **Kända fel** - länkar till dashboards, loggar och tidigare incidenter.
+
+Var runbooken bor spelar mindre roll - wiki-sida, en docs-fil i repot eller en
+sida i dashboarden - så länge den nås via en URL. Den visas i runbookvyn
+(`/katalog/runbooks`) tillsammans med dokumentationen; tjänster utan runbook
+listas där som saknade.
+
+Vad scorecarden faktiskt kontrollerar: att en länk av typen `runbook` finns med
+en icke-tom URL (annotationen `idp.simonbrundin.com/runbook`). Den bedömer inte
+om innehållet är komplett och det finns ingen automatisk detektering från
+`docs/`-mappen - runbook är alltid en egen annotation. En URL utan schema får
+`https://` automatiskt.
 
 ## Så sätts värdena
 
