@@ -379,8 +379,11 @@ export function buildCnpgBackups(
 		}
 
 		const schedule = schedulesByCluster.get(clusterKey(namespace, cluster));
+		const hasActiveError = Boolean(
+			latestFailedAt && (!latestSuccessfulAt || latestFailedAt > latestSuccessfulAt),
+		);
 		let status: CnpgBackupCluster["status"];
-		if (latestFailedAt && (!latestSuccessfulAt || latestFailedAt > latestSuccessfulAt)) {
+		if (hasActiveError) {
 			status = "error";
 		} else if (!latestSuccessfulAt) {
 			status = "missing";
@@ -399,7 +402,7 @@ export function buildCnpgBackups(
 			lastScheduledAt: schedule?.status?.lastScheduleTime ?? null,
 			latestSuccessfulAt,
 			latestFailedAt,
-			latestError,
+			latestError: hasActiveError ? latestError : null,
 			backupCount,
 			failedCount,
 			status,
