@@ -31,6 +31,8 @@ export default defineEventHandler(async (_event) => {
 				raw: response,
 				percentageRemaining: 100,
 				remainingMs: 0,
+				remainingHours: 0,
+				remainingMinutes: 0,
 				intervalEnd: null,
 				status: "unknown",
 			};

@@ -2,6 +2,8 @@
 import type { Component } from 'vue'
 import {
   HomeAlerts,
+  HomeBackupStatus,
+  HomeDiskStatus,
   HomeFluxStatus,
   HomePxeStatus,
   HomeTokenUsage,
@@ -14,6 +16,12 @@ interface HomeWidget {
   id: string
   title: string
   component: Component
+  /**
+   * Komponenten hämtar all data i klienten och ska inte SSR-renderas:
+   * annars visar servern ett tomt tillstånd tills klienten laddat klart,
+   * och hydreringen mismatchar.
+   */
+  clientOnly?: boolean
 }
 
 /**
@@ -34,32 +42,44 @@ const WIDGETS: HomeWidget[] = [
   {
     id: 'flux',
     title: 'Flux',
-    component: HomeFluxStatus
+    component: HomeFluxStatus,
+    clientOnly: true
+  },
+  {
+    id: 'backup',
+    title: 'Backup',
+    component: HomeBackupStatus,
+    clientOnly: true
+  },
+  {
+    id: 'disks',
+    title: 'Diskar',
+    component: HomeDiskStatus,
+    clientOnly: true
   },
   {
     id: 'pxe',
     title: 'PXE',
-    component: HomePxeStatus
+    component: HomePxeStatus,
+    clientOnly: true
   },
   {
     id: 'talos',
     title: 'Talos-klustret',
-    component: TalosClusterOverview
+    component: TalosClusterOverview,
+    clientOnly: true
   },
   {
     id: 'tokens',
     title: 'Token-användning',
-    component: HomeTokenUsage
+    component: HomeTokenUsage,
+    clientOnly: true
   }
 ]
 
 const WIDGET_IDS = WIDGETS.map(widget => widget.id)
 const WIDGET_BY_ID = new Map(WIDGETS.map(widget => [widget.id, widget]))
 
-interface PlacedWidget extends HomeWidget {
-  /** Platsen i den ordning användaren valt, 0 = först. */
-  position: number
-}
 
 /**
  * Sparad ordning. Cookien läses redan på servern, så sidan renderas i rätt
@@ -74,23 +94,9 @@ const savedOrder = useCookie<string[]>('dashboard_home_widget_order', {
 
 const widgets = computed(() =>
   normalizeWidgetOrder(savedOrder.value, WIDGET_IDS)
-    .map((id, position) => {
-      const widget = WIDGET_BY_ID.get(id)
-      return widget ? { ...widget, position } : null
-    })
-    .filter((widget): widget is PlacedWidget => widget !== null)
+    .map(id => WIDGET_BY_ID.get(id))
+    .filter((widget): widget is HomeWidget => widget !== undefined)
 )
-
-/**
- * Två kolumner som staplas oberoende av varandra, så att ett högt kort inte
- * tvingar kortet bredvid att bli lika högt. Ordningen är fortfarande en enda
- * lista: jämna platser hamnar till vänster, udda till höger. På smala skärmar
- * blir kolumnerna `display: contents` och korten ligger kvar i listordning.
- */
-const columns = computed(() => [
-  widgets.value.filter(widget => widget.position % 2 === 0),
-  widgets.value.filter(widget => widget.position % 2 === 1)
-])
 
 /**
  * Redigeringsläge: först när det är på går korten att dra. Som "redigera
@@ -192,38 +198,34 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           <UIcon name="i-lucide-move" class="size-4 shrink-0" />
           Dra och släpp korten för att ändra ordning. Klicka på Klar när du är nöjd.
         </div>
-        <div class="flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start home-content">
+        <div class="home-content">
           <div
-            v-for="(column, columnIndex) in columns"
-            :key="columnIndex"
-            class="flex flex-col gap-4 max-lg:contents"
+            v-for="widget in widgets"
+            :key="widget.id"
+            class="widget"
+            :class="{
+              'widget--editing': editing,
+              'widget--dragging': editing && draggedId === widget.id,
+              'widget--drop-target': editing && dropTargetId === widget.id
+            }"
+            :draggable="editing ? 'true' : 'false'"
+            @dragstart="startDrag($event, widget.id)"
+            @dragend="resetDrag"
+            @dragover.prevent="dragOver(widget.id)"
+            @dragleave="dragLeave($event, widget.id)"
+            @drop.prevent="drop(widget.id)"
           >
-            <div
-              v-for="widget in column"
-              :key="widget.id"
-              class="widget"
-              :class="{
-                'widget--editing': editing,
-                'widget--dragging': editing && draggedId === widget.id,
-                'widget--drop-target': editing && dropTargetId === widget.id
-              }"
-              :style="{ order: widget.position }"
-              :draggable="editing ? 'true' : 'false'"
-              @dragstart="startDrag($event, widget.id)"
-              @dragend="resetDrag"
-              @dragover.prevent="dragOver(widget.id)"
-              @dragleave="dragLeave($event, widget.id)"
-              @drop.prevent="drop(widget.id)"
+            <span
+              class="widget-handle"
+              :title="`Dra för att flytta ${widget.title}`"
             >
-              <span
-                class="widget-handle"
-                :title="`Dra för att flytta ${widget.title}`"
-              >
-                <UIcon name="i-lucide-grip-horizontal" class="size-4" />
-              </span>
-              <div class="widget-content">
+              <UIcon name="i-lucide-grip-horizontal" class="size-4" />
+            </span>
+            <div class="widget-content">
+              <ClientOnly v-if="widget.clientOnly">
                 <component :is="widget.component" />
-              </div>
+              </ClientOnly>
+              <component :is="widget.component" v-else />
             </div>
           </div>
         </div>
@@ -234,7 +236,21 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
 <style scoped>
 .home-content {
+  columns: 1;
+  column-gap: 1rem;
   overflow: visible !important;
+}
+
+@media (min-width: 1024px) {
+  .home-content {
+    columns: 2;
+  }
+}
+
+@media (min-width: 1280px) {
+  .home-content {
+    columns: 3;
+  }
 }
 
 .home-content > * {
@@ -243,6 +259,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 }
 
 .home-content .widget {
+  break-inside: avoid;
+  margin-bottom: 1rem;
   overflow: visible !important;
   max-height: none !important;
 }

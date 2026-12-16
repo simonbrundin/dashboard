@@ -44,7 +44,8 @@ onUnmounted(() => {
 const status = computed(() => data.value)
 const checks = computed(() => status.value?.checks ?? [])
 const failedChecks = computed(() => checks.value.filter(check => check.status === 'fail'))
-const unknownChecks = computed(() => checks.value.filter(check => check.status === 'unknown'))
+const okChecks = computed(() => checks.value.filter(check => check.status === 'ok'))
+const maxLatency = computed(() => Math.max(0, ...checks.value.map(check => check.latencyMs)))
 
 const timeSinceCheck = computed(() => {
   if (!status.value?.checkedAt) return '-'
@@ -70,110 +71,115 @@ function colorFor(status: string) {
 </script>
 
 <template>
-  <UCard class="mb-4 pxe-status-card">
-    <div class="flex items-center justify-between p-4 border-b border-default">
-      <div class="flex items-center gap-2">
-        <UIcon name="i-lucide-server-cog" class="size-5 text-primary" />
-        <span class="font-medium">PXE-server</span>
-        <span v-if="status?.host" class="text-sm text-muted font-mono">
-          {{ status.host }}
+  <UCard class="pxe-status-card" :ui="{ header: 'px-4 py-2.5', body: 'p-0 sm:p-0' }">
+    <template #header>
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <UIcon name="i-lucide-server-cog" class="size-5 text-primary shrink-0" />
+          <span class="font-medium truncate">PXE-server</span>
+          <span v-if="status?.host" class="text-xs text-muted font-mono truncate">
+            {{ status.host }}
+          </span>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+          <template v-if="pending && !checks.length">
+            <UBadge color="neutral" variant="subtle">
+              <UIcon name="i-lucide-loader" class="size-3 mr-1 animate-spin" />
+              Loading...
+            </UBadge>
+          </template>
+
+          <template v-else-if="failedChecks.length">
+            <UBadge color="error" variant="subtle">
+              <UIcon name="i-lucide-x-circle" class="size-3 mr-1" />
+              Nere
+            </UBadge>
+          </template>
+
+          <template v-else>
+            <UBadge color="success" variant="subtle">
+              <UIcon name="i-lucide-check-circle" class="size-3 mr-1" />
+              Fungerar
+            </UBadge>
+          </template>
+
+          <UBadge color="neutral" variant="subtle">
+            <UIcon name="i-lucide-clock" class="size-3 mr-1" />
+            {{ timeSinceCheck }}
+          </UBadge>
+
+          <UButton
+            variant="ghost"
+            size="sm"
+            square
+            :loading="isRefreshing"
+            aria-label="Uppdatera PXE-status"
+            @click="refreshStatus"
+          >
+            <UIcon name="i-lucide-refresh-cw" class="size-4" />
+          </UButton>
+        </div>
+      </div>
+    </template>
+
+    <div v-if="checks.length">
+      <!-- Bara avvikande kontroller behöver egna rader. -->
+      <div
+        v-if="failedChecks.length"
+        class="max-h-48 overflow-y-auto divide-y divide-default"
+      >
+        <div
+          v-for="check in failedChecks"
+          :key="check.label"
+          class="flex items-center justify-between gap-3 px-4 py-2"
+        >
+          <div class="flex items-center gap-2 min-w-0">
+            <UIcon
+              :name="iconFor(check.status)"
+              :class="colorFor(check.status)"
+              class="size-4 shrink-0"
+            />
+            <span class="text-sm truncate">{{ check.label }}</span>
+            <span v-if="check.detail" class="text-xs text-muted truncate">
+              {{ check.detail }}
+            </span>
+          </div>
+
+          <div class="flex items-center gap-2 shrink-0">
+            <UBadge
+              v-if="check.httpStatus"
+              color="error"
+              variant="subtle"
+              size="sm"
+            >
+              HTTP {{ check.httpStatus }}
+            </UBadge>
+            <span class="text-xs text-muted font-mono w-16 text-right">
+              {{ check.latencyMs }} ms
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Alla HTTP-kontroller OK: en kompakt rad räcker. -->
+      <div
+        v-else
+        class="flex items-center gap-2 px-4 py-2.5 text-xs"
+      >
+        <UIcon name="i-lucide-check-circle" class="size-4 text-success shrink-0" />
+        <span class="text-success">
+          {{ okChecks.length }}/{{ checks.length }} kontroller OK
+        </span>
+        <span class="text-muted whitespace-nowrap">
+          max {{ maxLatency }} ms
         </span>
       </div>
-
-      <div class="flex items-center gap-3">
-        <template v-if="pending && !checks.length">
-          <UBadge color="neutral" variant="subtle">
-            <UIcon name="i-lucide-loader" class="size-3 mr-1 animate-spin" />
-            Loading...
-          </UBadge>
-        </template>
-
-        <template v-else-if="failedChecks.length">
-          <UBadge color="error" variant="subtle">
-            <UIcon name="i-lucide-x-circle" class="size-3 mr-1" />
-            Nere
-          </UBadge>
-        </template>
-
-        <template v-else>
-          <UBadge color="success" variant="subtle">
-            <UIcon name="i-lucide-check-circle" class="size-3 mr-1" />
-            Fungerar
-          </UBadge>
-        </template>
-
-        <UBadge color="neutral" variant="subtle">
-          <UIcon name="i-lucide-clock" class="size-3 mr-1" />
-          {{ timeSinceCheck }}
-        </UBadge>
-
-        <UButton
-          variant="ghost"
-          size="sm"
-          square
-          :loading="isRefreshing"
-          @click="refreshStatus"
-        >
-          <UIcon name="i-lucide-refresh-cw" class="size-4" />
-        </UButton>
-      </div>
     </div>
 
-    <div v-if="checks.length" class="divide-y divide-default">
-      <div
-        v-for="check in checks"
-        :key="check.label"
-        class="flex items-center justify-between gap-4 p-3 px-4"
-      >
-        <div class="flex items-center gap-3 min-w-0">
-          <UIcon
-            :name="iconFor(check.status)"
-            :class="colorFor(check.status)"
-            class="size-4 shrink-0"
-          />
-          <span class="text-sm truncate">{{ check.label }}</span>
-          <span v-if="check.detail" class="text-xs text-muted truncate">
-            {{ check.detail }}
-          </span>
-        </div>
-
-        <div class="flex items-center gap-2 shrink-0">
-          <UBadge
-            v-if="check.httpStatus"
-            :color="check.status === 'ok' ? 'success' : 'error'"
-            variant="subtle"
-            size="sm"
-          >
-            HTTP {{ check.httpStatus }}
-          </UBadge>
-          <UBadge
-            v-else-if="check.status === 'unknown'"
-            color="neutral"
-            variant="subtle"
-            size="sm"
-          >
-            Okänd
-          </UBadge>
-          <span class="text-xs text-muted font-mono w-16 text-right">
-            {{ check.latencyMs }} ms
-          </span>
-        </div>
-      </div>
-    </div>
-
-    <div v-else-if="!pending" class="p-8 text-center">
-      <UIcon name="i-lucide-plug-zap" class="size-8 text-error mx-auto mb-2" />
-      <p class="text-muted">
-        Kunde inte nå PXE-servern
-      </p>
-    </div>
-
-    <div v-if="unknownChecks.length" class="px-4 pb-4">
-      <p class="text-xs text-muted">
-        {{ unknownChecks.map(check => check.label).join(', ') }} kunde inte
-        kontrolleras från dashboardens nätverk - UDP blockeras i pod-nätet.
-        Matchbox (HTTP) är den del som avgör om noderna kan boota.
-      </p>
+    <div v-else-if="!pending" class="flex items-center gap-2 px-4 py-3 text-sm text-muted">
+      <UIcon name="i-lucide-plug-zap" class="size-4 text-error shrink-0" />
+      Kunde inte nå PXE-servern
     </div>
   </UCard>
 </template>

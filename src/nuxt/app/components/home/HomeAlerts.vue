@@ -1,15 +1,26 @@
 <script setup lang="ts">
 import type { AlertItem, AlertsResponse, AlertSeverity } from '#shared/types/alerts'
-import { formatAlertForCopy, sortAlerts } from '#shared/utils/alerts'
+import {
+  formatAlertForCopy,
+  isActionableAlert,
+  sortAlerts,
+  summarizeActionableAlerts
+} from '#shared/utils/alerts'
 
 const { data, status, error, refresh } = await useFetch<AlertsResponse>('/api/alerts')
 
 const alerts = computed(() => data.value?.alerts ?? [])
 const summary = computed(() => data.value?.summary)
 
+/**
+ * Bara larm som är värda att agera på (allt utom Watchdog/InfoInhibitor).
+ * Den vanliga sammanfattningen räknar även Watchdog, vilket gjorde att en
+ * frisk kluster visade "1 firing" fast inget behövde åtgärdas.
+ */
 const actionableAlerts = computed(() =>
-  sortAlerts(alerts.value.filter(alert => alert.severity !== 'none')),
+  sortAlerts(alerts.value.filter(isActionableAlert)),
 )
+const actionableSummary = computed(() => summarizeActionableAlerts(alerts.value))
 const topAlerts = computed(() => actionableAlerts.value.slice(0, 4))
 const hiddenNoneCount = computed(() => alerts.value.length - actionableAlerts.value.length)
 
@@ -27,27 +38,27 @@ const failureMessage = computed(() => {
 const partialErrors = computed(() => data.value?.errors ?? [])
 
 const stats = computed(() => {
-  const counts = summary.value
+  const counts = actionableSummary.value
   return [
     {
       label: 'Firing',
-      value: counts?.firing ?? 0,
-      tone: counts?.firing ? 'text-error' : 'text-muted',
+      value: counts.firing,
+      tone: counts.firing ? 'text-error' : 'text-muted',
     },
     {
       label: 'Kritiska',
-      value: counts?.critical ?? 0,
-      tone: counts?.critical ? 'text-error' : 'text-muted',
+      value: counts.critical,
+      tone: counts.critical ? 'text-error' : 'text-muted',
     },
     {
       label: 'Varningar',
-      value: counts?.warning ?? 0,
-      tone: counts?.warning ? 'text-warning' : 'text-muted',
+      value: counts.warning,
+      tone: counts.warning ? 'text-warning' : 'text-muted',
     },
     {
       label: 'Pending',
-      value: counts?.pending ?? 0,
-      tone: counts?.pending ? 'text-info' : 'text-muted',
+      value: counts.pending,
+      tone: counts.pending ? 'text-info' : 'text-muted',
     },
   ]
 })
@@ -134,18 +145,21 @@ function relativeTime(date?: string | null): string {
 </script>
 
 <template>
-  <UCard>
+  <UCard :ui="{ header: 'px-4 py-2.5', body: 'p-0 sm:p-0', footer: 'px-4 py-2' }">
     <template #header>
-      <div class="flex items-center justify-between gap-3">
+      <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
           <UIcon name="i-lucide-bell-ring" class="size-5 text-primary shrink-0" />
-          <span class="font-medium">Larm</span>
-          <span v-if="summary" class="text-sm text-muted">
-            {{ summary.total }} aktiva
+          <span class="font-medium truncate">Larm</span>
+          <span
+            v-if="summary && actionableSummary.total"
+            class="text-xs text-muted shrink-0"
+          >
+            {{ actionableSummary.total }} aktiva
           </span>
         </div>
 
-        <div class="flex items-center gap-2 shrink-0">
+        <div class="flex items-center gap-1.5 shrink-0">
           <template v-if="isLoading">
             <UBadge color="neutral" variant="subtle">
               <UIcon name="i-lucide-loader" class="size-3 mr-1 animate-spin" />
@@ -154,17 +168,29 @@ function relativeTime(date?: string | null): string {
           </template>
 
           <template v-else-if="summary">
-            <UBadge v-if="summary.critical > 0" color="error" variant="subtle">
+            <UBadge
+              v-if="actionableSummary.critical > 0"
+              color="error"
+              variant="subtle"
+            >
               <UIcon name="i-lucide-circle-alert" class="size-3 mr-1" />
-              {{ summary.critical }} kritiska
+              {{ actionableSummary.critical }} kritiska
             </UBadge>
-            <UBadge v-else-if="summary.firing > 0" color="warning" variant="subtle">
+            <UBadge
+              v-else-if="actionableSummary.firing > 0"
+              color="warning"
+              variant="subtle"
+            >
               <UIcon name="i-lucide-siren" class="size-3 mr-1" />
-              {{ summary.firing }} firing
+              {{ actionableSummary.firing }} firing
             </UBadge>
-            <UBadge v-else-if="summary.pending > 0" color="info" variant="subtle">
+            <UBadge
+              v-else-if="actionableSummary.pending > 0"
+              color="info"
+              variant="subtle"
+            >
               <UIcon name="i-lucide-clock" class="size-3 mr-1" />
-              {{ summary.pending }} pending
+              {{ actionableSummary.pending }} pending
             </UBadge>
             <UBadge v-else color="success" variant="subtle">
               <UIcon name="i-lucide-check-circle" class="size-3 mr-1" />
@@ -186,34 +212,23 @@ function relativeTime(date?: string | null): string {
       </div>
     </template>
 
-    <div v-if="failureMessage" class="flex items-start gap-3 p-4">
+    <div v-if="failureMessage" class="flex items-start gap-3 px-4 py-3">
       <UIcon name="i-lucide-plug-zap" class="size-5 text-error shrink-0 mt-0.5" />
       <div class="min-w-0">
         <p class="text-sm font-medium">
           Kunde inte läsa larmen
         </p>
-        <p class="text-xs text-muted break-words mt-1">
+        <p class="text-xs text-muted break-words mt-0.5">
           {{ failureMessage }}
         </p>
       </div>
     </div>
 
-    <div v-else-if="isLoading" class="flex items-center justify-center py-8">
-      <UIcon name="i-lucide-loader-circle" class="size-6 text-muted animate-spin" />
+    <div v-else-if="isLoading" class="flex items-center justify-center py-4">
+      <UIcon name="i-lucide-loader-circle" class="size-5 text-muted animate-spin" />
     </div>
 
     <template v-else>
-      <div class="grid grid-cols-4 divide-x divide-default border-b border-default">
-        <div v-for="stat in stats" :key="stat.label" class="px-2 py-2.5 text-center">
-          <p class="text-lg font-semibold leading-none tabular-nums" :class="stat.tone">
-            {{ stat.value }}
-          </p>
-          <p class="text-[11px] text-muted mt-1">
-            {{ stat.label }}
-          </p>
-        </div>
-      </div>
-
       <div
         v-if="partialErrors.length"
         class="flex items-start gap-2 px-4 py-2 border-b border-default text-xs text-warning"
@@ -223,80 +238,101 @@ function relativeTime(date?: string | null): string {
         <span class="truncate">Vissa larmkällor kunde inte läsas</span>
       </div>
 
-      <div v-if="!topAlerts.length" class="flex items-center justify-center gap-2 px-4 py-5 text-sm text-muted">
-        <UIcon name="i-lucide-circle-check" class="size-4 text-success" />
-        {{ hiddenNoneCount ? 'Inga åtgärdbara larm (bara Watchdog/Info).' : 'Inga aktiva larm.' }}
-      </div>
-
-      <div v-else class="max-h-64 overflow-y-auto divide-y divide-default">
-        <div
-          v-for="alert in topAlerts"
-          :key="alert.id"
-          class="flex items-start gap-2.5 px-4 py-2.5"
-        >
-          <span
-            class="mt-1.5 size-2 rounded-full shrink-0"
-            :class="dotClass(alert.severity)"
-            :title="severityTitle[alert.severity]"
-          />
-          <div class="min-w-0 flex-1">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <span class="text-sm font-medium text-highlighted truncate">
-                {{ alert.alertname }}
-              </span>
-              <UBadge
-                v-if="alert.state === 'pending'"
-                color="info"
-                variant="subtle"
-                size="xs"
-              >
-                pending
-              </UBadge>
-              <UBadge
-                v-if="alert.silenced"
-                color="neutral"
-                variant="subtle"
-                size="xs"
-              >
-                tystad
-              </UBadge>
-              <UBadge
-                v-if="alert.inhibited"
-                color="neutral"
-                variant="subtle"
-                size="xs"
-              >
-                inhiberad
-              </UBadge>
-            </div>
-            <p class="text-xs text-muted truncate mt-0.5">
-              <template v-if="alert.summary">
-                {{ alert.summary }}
-              </template>
-              <template v-if="alert.summary && contextLabel(alert)">
-                ·
-              </template>
-              <span v-if="contextLabel(alert)" class="font-mono">
-                {{ contextLabel(alert) }}
-              </span>
+      <template v-if="actionableSummary.total > 0">
+        <div class="grid grid-cols-4 divide-x divide-default border-b border-default">
+          <div v-for="stat in stats" :key="stat.label" class="px-2 py-1.5 text-center">
+            <p class="text-base font-semibold leading-none tabular-nums" :class="stat.tone">
+              {{ stat.value }}
+            </p>
+            <p class="text-[11px] text-muted mt-1">
+              {{ stat.label }}
             </p>
           </div>
-          <div class="flex items-center gap-1 shrink-0 mt-0.5">
-            <span class="text-xs text-muted tabular-nums">
-              {{ relativeTime(alert.activeAt) }}
-            </span>
-            <UButton
-              size="xs"
-              square
-              variant="ghost"
-              color="neutral"
-              :icon="copiedId === alert.id ? 'i-lucide-check' : 'i-lucide-copy'"
-              :aria-label="`Kopiera larminfo för ${alert.alertname}`"
-              title="Kopiera larminfo"
-              @click="copyAlert(alert)"
+        </div>
+
+        <div class="max-h-64 overflow-y-auto divide-y divide-default">
+          <div
+            v-for="alert in topAlerts"
+            :key="alert.id"
+            class="flex items-start gap-2.5 px-4 py-2"
+          >
+            <span
+              class="mt-1.5 size-2 rounded-full shrink-0"
+              :class="dotClass(alert.severity)"
+              :title="severityTitle[alert.severity]"
             />
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-sm font-medium text-highlighted truncate">
+                  {{ alert.alertname }}
+                </span>
+                <UBadge
+                  v-if="alert.state === 'pending'"
+                  color="info"
+                  variant="subtle"
+                  size="xs"
+                >
+                  pending
+                </UBadge>
+                <UBadge
+                  v-if="alert.silenced"
+                  color="neutral"
+                  variant="subtle"
+                  size="xs"
+                >
+                  tystad
+                </UBadge>
+                <UBadge
+                  v-if="alert.inhibited"
+                  color="neutral"
+                  variant="subtle"
+                  size="xs"
+                >
+                  inhiberad
+                </UBadge>
+              </div>
+              <p class="text-xs text-muted truncate mt-0.5">
+                <template v-if="alert.summary">
+                  {{ alert.summary }}
+                </template>
+                <template v-if="alert.summary && contextLabel(alert)">
+                  ·
+                </template>
+                <span v-if="contextLabel(alert)" class="font-mono">
+                  {{ contextLabel(alert) }}
+                </span>
+              </p>
+            </div>
+            <div class="flex items-center gap-1 shrink-0 mt-0.5">
+              <span class="text-xs text-muted tabular-nums">
+                {{ relativeTime(alert.activeAt) }}
+              </span>
+              <UButton
+                size="xs"
+                square
+                variant="ghost"
+                color="neutral"
+                :icon="copiedId === alert.id ? 'i-lucide-check' : 'i-lucide-copy'"
+                :aria-label="`Kopiera larminfo för ${alert.alertname}`"
+                title="Kopiera larminfo"
+                @click="copyAlert(alert)"
+              />
+            </div>
           </div>
         </div>
+      </template>
+
+      <div
+        v-else
+        class="flex items-center gap-2 px-4 py-2.5 text-sm text-muted"
+      >
+        <UIcon name="i-lucide-circle-check" class="size-4 text-success shrink-0" />
+        <span>
+          Inga åtgärdbara larm.
+          <template v-if="hiddenNoneCount">
+            <span class="text-xs">({{ hiddenNoneCount }} Watchdog/Info dolda)</span>
+          </template>
+        </span>
       </div>
     </template>
 

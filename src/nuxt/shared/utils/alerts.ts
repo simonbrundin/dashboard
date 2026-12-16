@@ -299,6 +299,46 @@ export function buildAlertsSummary(
 	};
 }
 
+/** Larm som är värda att agera på: allt utom severity=none (Watchdog/InfoInhibitor). */
+export function isActionableAlert(alert: AlertItem): boolean {
+	return alert.severity !== "none";
+}
+
+export interface ActionableAlertsSummary {
+	total: number;
+	firing: number;
+	pending: number;
+	critical: number;
+	warning: number;
+	info: number;
+	unknown: number;
+}
+
+/**
+ * Sammanfattning av bara de larm som är värda att agera på.
+ *
+ * Den vanliga `AlertsSummary` räknar även Watchdog (severity=none), vilket gör
+ * att ett helt fritt kluster visar "1 firing" - fel siffra för startsidans
+ * "något att agera på".
+ */
+export function summarizeActionableAlerts(
+	alerts: readonly AlertItem[],
+): ActionableAlertsSummary {
+	const actionable = alerts.filter(isActionableAlert);
+	const count = (predicate: (alert: AlertItem) => boolean) =>
+		actionable.filter(predicate).length;
+
+	return {
+		total: actionable.length,
+		firing: count((alert) => alert.state === "firing"),
+		pending: count((alert) => alert.state === "pending"),
+		critical: count((alert) => alert.severity === "critical"),
+		warning: count((alert) => alert.severity === "warning"),
+		info: count((alert) => alert.severity === "info"),
+		unknown: count((alert) => alert.severity === "unknown"),
+	};
+}
+
 /**
  * Text för clipboard: allt en agent behöver för att börja felsöka larmet.
  * Fälten har fast ordning och labels/annotations sorteras så utdatan blir

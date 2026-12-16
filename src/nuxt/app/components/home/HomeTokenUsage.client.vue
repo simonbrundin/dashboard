@@ -54,7 +54,8 @@ const currentPercentage = computed(() => {
 // Formatera återstående tid
 const formattedRemainingTime = computed(() => {
   if (!usageData.value) return '--'
-  const { remainingHours, remainingMinutes } = usageData.value
+  const remainingHours = usageData.value.remainingHours ?? 0
+  const remainingMinutes = usageData.value.remainingMinutes ?? 0
   if (remainingHours >= 1) {
     return `${remainingHours}h ${remainingMinutes}m`
   }

@@ -44,6 +44,9 @@ export function statusLabel(status: UptimeKumaStatus): string {
 	return STATUS_LABELS[status];
 }
 
+/** Certifikat som går ut inom två veckor är värda en varning på startsidan. */
+export const CERT_WARNING_DAYS = 14;
+
 /** Problem först, så att en trasig monitor aldrig hamnar under en frisk. */
 export function sortMonitorsBySeverity(
 	monitors: readonly UptimeKumaMonitor[],
@@ -66,6 +69,76 @@ export function summarizeMonitors(
 		pending: count(2),
 		maintenance: count(3),
 	};
+}
+
+/**
+ * En monitor behöver uppmärksamhet när den inte är uppe eller när TLS-certifikatet
+ * är på väg att gå ut. Det är den listan startsidans widget visar i stället för
+ * alla 30+ gröna rader.
+ */
+export function monitorNeedsAttention(
+	monitor: UptimeKumaMonitor,
+	certWarningDays: number = CERT_WARNING_DAYS,
+): boolean {
+	return (
+		monitor.status !== 1
+		|| (monitor.certDaysRemaining !== null
+			&& monitor.certDaysRemaining < certWarningDays)
+	);
+}
+
+/** Bara monitorer som behöver uppmärksamhet, allvarligast först. */
+export function attentionMonitors(
+	monitors: readonly UptimeKumaMonitor[],
+	certWarningDays: number = CERT_WARNING_DAYS,
+): UptimeKumaMonitor[] {
+	return sortMonitorsBySeverity(
+		monitors.filter((monitor) => monitorNeedsAttention(monitor, certWarningDays)),
+	);
+}
+
+export interface MonitorExtremes {
+	/** Lägst upptid senaste dygnet. */
+	lowestUptime: { name: string; value: number } | null;
+	/** Längst svarstid just nu. */
+	slowest: { name: string; value: number } | null;
+	/** Certifikatet som går ut först. */
+	soonestCert: { name: string; value: number } | null;
+}
+
+/**
+ * Nyckeltalen som är värda att titta på även när allt är grönt: sämsta
+ * upptiden, långsammaste svaret och certifikatet som går ut först.
+ */
+export function monitorExtremes(
+	monitors: readonly UptimeKumaMonitor[],
+): MonitorExtremes {
+	let lowestUptime: { name: string; value: number } | null = null;
+	let slowest: { name: string; value: number } | null = null;
+	let soonestCert: { name: string; value: number } | null = null;
+
+	for (const monitor of monitors) {
+		if (
+			monitor.uptime1d !== null
+			&& (lowestUptime === null || monitor.uptime1d < lowestUptime.value)
+		) {
+			lowestUptime = { name: monitor.name, value: monitor.uptime1d };
+		}
+		if (
+			monitor.responseTime !== null
+			&& (slowest === null || monitor.responseTime > slowest.value)
+		) {
+			slowest = { name: monitor.name, value: monitor.responseTime };
+		}
+		if (
+			monitor.certDaysRemaining !== null
+			&& (soonestCert === null || monitor.certDaysRemaining < soonestCert.value)
+		) {
+			soonestCert = { name: monitor.name, value: monitor.certDaysRemaining };
+		}
+	}
+
+	return { lowestUptime, slowest, soonestCert };
 }
 
 export interface UptimeKumaMetrics {
