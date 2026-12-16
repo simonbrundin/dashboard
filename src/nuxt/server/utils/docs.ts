@@ -25,40 +25,18 @@ import {
 	type RepoDescriptionKustomization,
 	type RepoDescriptionNamespace,
 } from "./docsDescriptions";
+import { createSwrCache } from "./swrCache";
 
 /**
  * Läser dokumentation från varje repos docs/-mapp via GitHub Contents- och
- * Trees-API:et. Allt cachas i minnet några minuter så att en sidvisning inte
- * gör nya GitHub-anrop varje gång.
+ * Trees-API:et. Allt cachas i minnet och uppdateras i bakgrunden
+ * (stale-while-revalidate), så att en sidvisning varken gör nya GitHub-anrop
+ * eller blockerar på en full genomsökning när cachen har gått ut.
  */
 
-const CACHE_TTL_MS = 5 * 60 * 1000;
+const CACHE_TTL_MS = 30 * 60 * 1000;
 
-interface CacheEntry<T> {
-	expires: number;
-	promise: Promise<T>;
-}
-
-const cache = new Map<string, CacheEntry<unknown>>();
-
-function cached<T>(
-	key: string,
-	fn: () => Promise<T>,
-	ttlMs = CACHE_TTL_MS,
-): Promise<T> {
-	const hit = cache.get(key) as CacheEntry<T> | undefined;
-	if (hit && hit.expires > Date.now()) return hit.promise;
-
-	const entry: CacheEntry<T> = {
-		expires: Date.now() + ttlMs,
-		promise: fn(),
-	};
-	cache.set(key, entry);
-	entry.promise.catch(() => {
-		if (cache.get(key) === entry) cache.delete(key);
-	});
-	return entry.promise;
-}
+const { cached: cachedEntry } = createSwrCache();
 
 interface GitHubRepo {
 	name: string;
@@ -179,7 +157,7 @@ async function fetchRepositories(): Promise<GitHubRepo[]> {
 }
 
 function listRepositories(): Promise<GitHubRepo[]> {
-	return cached("docs:repos", fetchRepositories, 10 * 60 * 1000);
+	return cachedEntry("docs:repos", fetchRepositories, 10 * 60 * 1000);
 }
 
 async function fetchTree(fullName: string, branch: string): Promise<GitHubTreeEntry[]> {
@@ -191,9 +169,10 @@ async function fetchTree(fullName: string, branch: string): Promise<GitHubTreeEn
 }
 
 function getTree(fullName: string, branch: string): Promise<GitHubTreeEntry[]> {
-	return cached(
+	return cachedEntry(
 		`docs:tree:${fullName.toLowerCase()}:${branch}`,
 		() => fetchTree(fullName, branch),
+		CACHE_TTL_MS,
 	);
 }
 
@@ -258,7 +237,7 @@ async function findRepository(repoInput: string): Promise<GitHubRepo | null> {
 
 /** Alla repon som har dokumentation: docs/-mapp eller rot-README. */
 export function getDocsProjects(): Promise<DocsProjectSummary[]> {
-	return cached("docs:projects", async () => {
+	return cachedEntry("docs:projects", async () => {
 		const repositories = await listRepositories();
 		const descriptions = await getRepositoryDescriptions();
 
@@ -282,11 +261,11 @@ export function getDocsProjects(): Promise<DocsProjectSummary[]> {
 		return projects
 			.filter((project): project is DocsProjectSummary => project !== null)
 			.sort((a, b) => a.repo.localeCompare(b.repo));
-	});
+	}, CACHE_TTL_MS);
 }
 
 function getRepoDocs(repoInput: string): Promise<RepoDocsData | null> {
-	return cached(`docs:repo:${repoInput.toLowerCase()}`, async () => {
+	return cachedEntry(`docs:repo:${repoInput.toLowerCase()}`, async () => {
 		const repo = await findRepository(repoInput);
 		if (!repo) return null;
 		const descriptions = await getRepositoryDescriptions();
@@ -333,12 +312,12 @@ function getRepoDocs(repoInput: string): Promise<RepoDocsData | null> {
 			project,
 			markdown,
 		};
-	});
+	}, CACHE_TTL_MS);
 }
 
 /** Sidor som via frontmatter valt att visas i dashboardens sidomeny. */
 export function getDocsNav(): Promise<DocsNavItem[]> {
-	return cached(
+	return cachedEntry(
 		"docs:nav",
 		async () => {
 			const projects = await getDocsProjects();
@@ -351,7 +330,7 @@ export function getDocsNav(): Promise<DocsNavItem[]> {
 
 			return sortNavItems(itemsByProject.flat());
 		},
-		10 * 60 * 1000,
+		CACHE_TTL_MS,
 	);
 }
 
@@ -470,7 +449,7 @@ export async function getDocsFile(
 }
 
 function getRepositoryDescriptions(): Promise<Map<string, string>> {
-	return cached("docs:descriptions", async () => {
+	return cachedEntry("docs:descriptions", async () => {
 		const repositories = await listRepositories();
 		const [kustomizations, gitRepositories, namespaces] = await Promise.all([
 			kubectlJson<{ items?: RepoDescriptionKustomization[] }>([
@@ -505,5 +484,5 @@ function getRepositoryDescriptions(): Promise<Map<string, string>> {
 				description: repository.description,
 			})),
 		);
-	});
+	}, CACHE_TTL_MS);
 }
