@@ -37,11 +37,8 @@ export default defineNuxtConfig({
     planApiUrl: "https://plan.simonbrundin.com/api/v1",
     pxeHost: "10.10.10.2",
     pxeHttpPort: 8080,
-    pxeTftpPort: 69,
     pxeProbeMac: "0a:3f:39:25:2b:c8",
     pxeProbeNode: "worker-1",
-    // TFTP-kontrollen kan stängas av om nätverket blockerar UDP 69
-    pxeTftpEnabled: "true",
   },
 
   routeRules: {
