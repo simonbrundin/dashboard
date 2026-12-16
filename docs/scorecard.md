@@ -2,7 +2,6 @@
 title: Scorecard
 description: Hur scorecarden poängsätter varje tjänst i katalogen - syftet, de sju kraven, gränserna och var datan kommer ifrån.
 order: 1
-nav: true
 navOrder: 20
 icon: i-lucide-gauge
 updated: 2026-12-16
@@ -41,15 +40,15 @@ i katalogen är ikonval, som inte ingår i scorecarden.
 Varje krav är antingen uppfyllt eller inte - inga delpoäng. Poängen är antalet
 uppfyllda krav (0–7), procenten `round(poäng / 7 × 100)`.
 
-| # | Krav | Etikett i vyn | Uppfyllt när | Varifrån |
-|---|---|---|---|---|
-| 1 | `owner` | Ägare | `owner` är satt och inte `unknown` | `idp.simonbrundin.com/owner` på kustomization/namespace, annars GitHub-ägaren (eller `platform` för infrastructure-repon) |
-| 2 | `description` | Beskrivning | `description` har text | `idp.simonbrundin.com/description`, annars GitHub-repots beskrivning |
-| 3 | `tier` | Tier | `tier` är satt till ett positivt heltal | `idp.simonbrundin.com/tier`, t.ex. `1` (se [Vad tier betyder](#vad-tier-betyder)) |
-| 4 | `docs` | Dokumentation | En länk av typen `docs` med URL finns | `idp.simonbrundin.com/docs` (URL:en får sakna `https://`) |
-| 5 | `runbook` | Runbook | En länk av typen `runbook` med URL finns | `idp.simonbrundin.com/runbook` |
-| 6 | `repo` | Git-repo | `repo` eller `repoUrl` är satt | Flux `GitRepository`-URL:en eller GitHub-repot |
-| 7 | `healthy` | Frisk | Tjänsten är frisk | Flux-kustomizationens `Ready`-condition **och** att alla deployments i namespacet har `readyReplicas >= replicas` (och `replicas > 0`) |
+| #   | Krav          | Etikett i vyn | Uppfyllt när                             | Varifrån                                                                                                                               |
+| --- | ------------- | ------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `owner`       | Ägare         | `owner` är satt och inte `unknown`       | `idp.simonbrundin.com/owner` på kustomization/namespace, annars GitHub-ägaren (eller `platform` för infrastructure-repon)              |
+| 2   | `description` | Beskrivning   | `description` har text                   | `idp.simonbrundin.com/description`, annars GitHub-repots beskrivning                                                                   |
+| 3   | `tier`        | Tier          | `tier` är satt till ett positivt heltal  | `idp.simonbrundin.com/tier`, t.ex. `1` (se [Vad tier betyder](#vad-tier-betyder))                                                      |
+| 4   | `docs`        | Dokumentation | En länk av typen `docs` med URL finns    | `idp.simonbrundin.com/docs` (URL:en får sakna `https://`)                                                                              |
+| 5   | `runbook`     | Runbook       | En länk av typen `runbook` med URL finns | `idp.simonbrundin.com/runbook`                                                                                                         |
+| 6   | `repo`        | Git-repo      | `repo` eller `repoUrl` är satt           | Flux `GitRepository`-URL:en eller GitHub-repot                                                                                         |
+| 7   | `healthy`     | Frisk         | Tjänsten är frisk                        | Flux-kustomizationens `Ready`-condition **och** att alla deployments i namespacet har `readyReplicas >= replicas` (och `replicas > 0`) |
 
 Detaljer som är lätta att missa:
 
@@ -67,7 +66,8 @@ Detaljer som är lätta att missa:
 
 Alla sju kan åtgärdas med metadata utan att röra tjänstens kod - lägg till
 annotationerna under `idp.simonbrundin.com/` på Flux-kustomizationen (se
-metadatatabellen i dashboard-repots `README.md`).
+metadatatabellen i dashboard-repots `README.md` och rubriken
+[Så sätts värdena](#så-sätts-värdena)).
 
 ### Vad tier betyder
 
@@ -76,11 +76,11 @@ kvalitet. Lägre siffra = viktigare tjänst. Skalan är densamma som i vanlig
 service-tiering (ITIL/IDP) och sätts för hand, eftersom bara du vet vilka
 tjänster som får stå still:
 
-| Tier | Typ av tjänst | Vad nivån brukar innebära |
-|---|---|---|
-| 1 | Kritisk | Används av kunder eller blockerar annan drift. Ska ha ägare, runbook, dokumentation och övervakning - och åtgärdas först när något saknas. |
-| 2 | Viktig | Intern tjänst som behövs i vardagen. Samma grundkrav, men tål kortare avbrott. |
-| 3+ | Stödjande | Verktyg, experiment och engångstjänster. Lägre krav på beredskap. |
+| Tier | Typ av tjänst | Vad nivån brukar innebära                                                                                                                  |
+| ---- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1    | Kritisk       | Används av kunder eller blockerar annan drift. Ska ha ägare, runbook, dokumentation och övervakning - och åtgärdas först när något saknas. |
+| 2    | Viktig        | Intern tjänst som behövs i vardagen. Samma grundkrav, men tål kortare avbrott.                                                             |
+| 3+   | Stödjande     | Verktyg, experiment och engångstjänster. Lägre krav på beredskap.                                                                          |
 
 Poängen med fältet är **prioritering**: scorecarden visar sju likvärdiga kryss
 per tjänst, men tier talar om vilka kryss som är dyrast att missa. En tier
@@ -94,14 +94,101 @@ används värdet bara som badge och för mänsklig prioritering - inga larm elle
 filter bygger på det. Sätt det med annotationen
 `idp.simonbrundin.com/tier: "1"` på Flux-kustomizationen.
 
+## Så sätts värdena
+
+Sex av de sju kraven styrs av metadata på **Flux-kustomizationen** för
+tjänsten; sjunde kravet (`healthy`) räknas ut från live-läget och kan inte
+sättas med metadata.
+
+### Var metadatan bor
+
+Flux-kustomizationerna för apparna ligger i infrastructure-repot:
+
+```
+infrastructure/infrastructure-flux/apps/<app>/flux-kustomization.yaml
+```
+
+`<app>` är samma namn som tjänsten har i katalogen (`metadata.name`, i
+namespacet `flux-system`). Hittar du inte rätt: `kubectl -n flux-system get
+kustomizations` listar alla. Alla appar som deployas av Flux har en
+`flux-kustomization.yaml` där - även Crossplane-appar, eftersom kompositionen
+renderar appens resurser medan Flux-kustomizationen ligger separat.
+
+Samma nycklar kan läggas som **annotation eller label** under
+`idp.simonbrundin.com/` på antingen kustomizationen eller namespace-manifestet
+(ligger ofta i app-repot, t.ex. `plan/environments/base/namespace.yaml`).
+Precedensen är:
+
+1. Kustomizationens annotation
+2. Kustomizationens label
+3. Namespacets annotation
+4. Namespacets label
+
+### Exempel
+
+Lägg till i `metadata.annotations` på kustomizationen:
+
+```yaml
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: plan
+  namespace: flux-system
+  annotations:
+    idp.simonbrundin.com/description: "Mål, planering och agentplattform"
+    idp.simonbrundin.com/owner: "simonbrundin"
+    idp.simonbrundin.com/tier: "1"
+    idp.simonbrundin.com/docs: "https://simonbrundin.com/docs/plan"
+    idp.simonbrundin.com/runbook: "https://github.com/simonbrundin/plan/wiki/runbook"
+spec:
+  interval: 5m
+  # ...
+```
+
+### Per krav
+
+| Krav          | Nyckel                             | Vad som skrivs                                                 | Fallback om nyckeln saknas                                                              |
+| ------------- | ---------------------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `owner`       | `idp.simonbrundin.com/owner`       | Valfri text, t.ex. `simonbrundin` eller `team-a`               | GitHub-ägaren (`platform` för infrastructure-repon)                                     |
+| `description` | `idp.simonbrundin.com/description` | Fri text                                                       | GitHub-repots beskrivning                                                               |
+| `tier`        | `idp.simonbrundin.com/tier`        | Positivt heltal som börjar med siffra: `"1"` (inte `"Tier 1"`) | Saknas - underkänt                                                                      |
+| `docs`        | `idp.simonbrundin.com/docs`        | URL; `https://` läggs på om schemat saknas                     | Saknas - underkänt                                                                      |
+| `runbook`     | `idp.simonbrundin.com/runbook`     | URL; `https://` läggs på om schemat saknas                     | Saknas - underkänt                                                                      |
+| `repo`        | -                                  | Sätts inte med annotation                                      | Flux `GitRepository`-URL:en eller GitHub-repot, alltid satt för Flux-tjänster           |
+| `healthy`     | -                                  | Sätts inte med metadata                                        | Räknas ut live från Flux-kustomizationens `Ready`-condition och namespacets deployments |
+
+### Ändra och verifiera
+
+1. Redigera `flux-kustomization.yaml` i infrastructure-repot och committa +
+   pusha till `main`.
+2. Flux rot-kustomization (`flux-system`, path `infrastructure-flux`) synkar
+   var femte minut. Vill du ha ändringen direkt:
+   `flux reconcile kustomization flux-system --with-source`.
+3. Kontrollera objektet:
+
+```bash
+kubectl -n flux-system get kustomization plan \
+  -o jsonpath='{.metadata.annotations}'
+```
+
+4. Dashboarden cachar `/api/catalog` i 5 minuter - därefter visar scorecarden
+   och detaljvyn de nya värdena.
+
+Att patcha live med `kubectl annotate kustomization -n flux-system plan
+idp.simonbrundin.com/tier=1 --overwrite` fungerar för att testa på en gång,
+men Flux skriver över det vid nästa reconcile om ändringen inte finns i git.
+
+För `description` finns en genväg: ändra beskrivningen på GitHub-repot i
+stället för att lägga en annotation. `tier` har ingen sådan fallback.
+
 ## Poäng, gränser och färger
 
-| Andel uppfyllda krav | Status | Färg i vyn |
-|---|---|---|
-| 100 % (7/7) | Perfekt - räknas i `Perfekta` | `success` |
-| 85–99 % | Bra | `success` |
-| 70–84 % | Bevaka | `warning` |
-| Under 70 % | **Behöver åtgärd** - räknas i `Under 70%` | `error` |
+| Andel uppfyllda krav | Status                                    | Färg i vyn |
+| -------------------- | ----------------------------------------- | ---------- |
+| 100 % (7/7)          | Perfekt - räknas i `Perfekta`             | `success`  |
+| 85–99 %              | Bra                                       | `success`  |
+| 70–84 %              | Bevaka                                    | `warning`  |
+| Under 70 %           | **Behöver åtgärd** - räknas i `Under 70%` | `error`    |
 
 - **Gränsen för åtgärd** är `SCORECARD_ATTENTION_THRESHOLD = 70`. 5 av 7 rätt
   ger 71 % och klarar gränsen; 4 av 7 ger 57 % och hamnar under den.
