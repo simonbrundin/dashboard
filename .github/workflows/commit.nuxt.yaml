@@ -40,12 +40,10 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: ./src/nuxt
-          dockerfile: Dockerfile
+          file: Dockerfile
           platforms: linux/amd64
           push: true
           tags: ghcr.io/simonbrundin/dashboard:${{ github.sha }}-amd64
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
 
   build-arm64:
     needs: unit-tests
@@ -73,12 +71,10 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: ./src/nuxt
-          dockerfile: Dockerfile
+          file: Dockerfile
           platforms: linux/arm64
           push: true
           tags: ghcr.io/simonbrundin/dashboard:${{ github.sha }}-arm64
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
 
   manifest:
     needs: [build-amd64, build-arm64]
