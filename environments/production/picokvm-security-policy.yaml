@@ -1,0 +1,29 @@
+# OIDC-skydd för PicoKVM-UI:t (picokvm.simonbrundin.com), som bäddas in
+# som iframe i dashboardens /kvm-sida. Klienten är picokvm i Zitadel (eget
+# projekt med projectRoleCheck). client-secret ligger SOPS-krypterad i
+# secrets/picokvm-oidc-secret.enc.yaml (Secret picokvm-oidc-client).
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: picokvm-oidc
+  namespace: dashboard
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: picokvm-route
+  oidc:
+    provider:
+      issuer: "https://auth.simonbrundin.com"
+    clientID: "404328354238433145"
+    clientSecret:
+      name: "picokvm-oidc-client"
+    redirectURL: "https://picokvm.simonbrundin.com/oauth2/callback"
+    logoutPath: "/logout"
+    refreshToken: true
+    forwardAccessToken: true
+    scopes:
+      - openid
+      - profile
+      - email
+      - urn:zitadel:iam:org:project:roles

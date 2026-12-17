@@ -9,6 +9,7 @@ resources:
   - security-policy.yaml
   # PicoKVM-UI:t på egen host, inbäddat som iframe i /kvm.
   - picokvm-route.yaml
+  - picokvm-security-policy.yaml
   - picokvm-backend.yaml
   - secrets
   - db
