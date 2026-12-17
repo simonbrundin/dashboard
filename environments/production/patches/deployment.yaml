@@ -33,6 +33,10 @@ spec:
             # i leveransvyn.
             - secretRef:
                 name: dashboard-github
+            # Golden Path: iam-admin-PAT för Zitadel-appar och Uptime
+            # Kuma-uppgifter för monitor-skapande.
+            - secretRef:
+                name: dashboard-golden-path
           volumeMounts:
             # talosctl läser configen härifrån - utan den ser /talos
             # alla noder som offline.

@@ -195,6 +195,24 @@ if kubectl --context admin@cluster1 version >/dev/null 2>&1; then
     fi
 fi
 
+# ---------------------------------------------------------------------
+# Golden Path: Zitadel-admin-PAT, SOPS-mottagare och Uptime Kuma-inloggning.
+# Kopieras från prod-secretet dashboard-golden-path när det finns i klustret.
+# ---------------------------------------------------------------------
+if kubectl --context admin@cluster1 get secret dashboard-golden-path \
+    --namespace dashboard >/dev/null 2>&1; then
+    golden_patch="$(kubectl --context admin@cluster1 get secret dashboard-golden-path \
+        --namespace dashboard -o json | jq -c '{data: .data}')"
+    if kubectl "${context_args[@]}" get secret "$SECRET" \
+        --namespace "$NAMESPACE" >/dev/null 2>&1; then
+        kubectl "${context_args[@]}" patch secret "$SECRET" \
+            --namespace "$NAMESPACE" --type merge -p "$golden_patch" >/dev/null
+        echo "secret $SECRET uppdaterad med Golden Path-uppgifter"
+    else
+        echo "varning: $SECRET saknas - Golden Path-uppgifterna kunde inte kopieras"
+    fi
+fi
+
 # Podden läser secreten vid start - en ändrad token syns först efter en
 # omstart.
 if kubectl "${context_args[@]}" get deployment dashboard-app \

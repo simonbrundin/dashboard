@@ -14,7 +14,6 @@ export interface GoldenPathInput {
 	tier: number;
 	private: boolean;
 	oidc: boolean;
-	oidcClientId: string;
 	publicPaths: string[];
 }
 
@@ -60,5 +59,11 @@ export interface GoldenPathResult {
 	repoFiles: number;
 	infrastructureFiles: number;
 	oidc: GoldenPathOidcConfig | null;
+	monitor?: {
+		id: number | string;
+		url: string;
+		name: string;
+		reused: boolean;
+	};
 	nextSteps: string[];
 }

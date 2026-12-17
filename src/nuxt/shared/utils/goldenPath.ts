@@ -8,6 +8,10 @@ import type {
 
 export const TEMPLATE_REPO_NAME = "repo-template";
 export const DEFAULT_ROOT_DOMAIN = "simonbrundin.com";
+/** Visas bara i förhandsvisningen - skapas på riktigt när tjänsten skapas. */
+export const PREVIEW_OIDC_CLIENT_ID = "(skapas automatiskt)";
+export const OIDC_SECRET_FILE_NAME = "oidc.enc.yaml";
+export const DB_BACKUP_SECRET_FILE_NAME = "db-backup.enc.yaml";
 
 const RESERVED_SERVICE_NAMES = new Set([
 	"flux-system",
@@ -20,7 +24,6 @@ const RESERVED_SERVICE_NAMES = new Set([
 
 const NAME_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 const DOMAIN_LABEL_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-const OIDC_CLIENT_ID_PATTERN = /^\d{1,32}$/;
 const PUBLIC_PATH_PATTERN = /^\/[^\s?#]*$/;
 const PUBLIC_PATH_MAX_LENGTH = 128;
 const PUBLIC_PATH_MAX_COUNT = 20;
@@ -35,6 +38,27 @@ const STANDARD_PUBLIC_PATHS = new Set([
 
 export function oidcClientSecretName(name: string): string {
 	return `${name}-oidc-client`;
+}
+
+/**
+ * Manifestet som sops-krypteras till environments/prod/secrets/oidc.enc.yaml.
+ * client-secret genereras av Zitadel när OIDC-appen skapas.
+ */
+export function buildOidcSecretManifest(
+	name: string,
+	clientSecret: string,
+): string {
+	return [
+		"apiVersion: v1",
+		"kind: Secret",
+		"metadata:",
+		`  name: ${oidcClientSecretName(name)}`,
+		`  namespace: ${name}`,
+		"type: Opaque",
+		"stringData:",
+		`  client-secret: ${JSON.stringify(clientSecret)}`,
+		"",
+	].join("\n");
 }
 
 type PublicPathsResult =
@@ -211,25 +235,6 @@ export function parseGoldenPathInput(
 	const privateRepo = typeof value.private === "boolean" ? value.private : true;
 
 	const oidc = typeof value.oidc === "boolean" ? value.oidc : false;
-	let oidcClientId = "";
-	if (oidc) {
-		oidcClientId =
-			typeof value.oidcClientId === "string" ? value.oidcClientId.trim() : "";
-		if (!oidcClientId) {
-			return {
-				ok: false,
-				message: "Zitadel clientID krävs när OIDC är påslaget",
-				statusCode: 400,
-			};
-		}
-		if (!OIDC_CLIENT_ID_PATTERN.test(oidcClientId)) {
-			return {
-				ok: false,
-				message: "Zitadel clientID måste vara Zitadels numeriska klient-id",
-				statusCode: 400,
-			};
-		}
-	}
 
 	const publicPaths = parsePublicPaths(value.publicPaths);
 	if (!publicPaths.ok) {
@@ -252,7 +257,6 @@ export function parseGoldenPathInput(
 			tier,
 			private: privateRepo,
 			oidc,
-			oidcClientId,
 			publicPaths: publicPaths.paths,
 		},
 	};
@@ -413,9 +417,9 @@ export function appendInfrastructureApp(content: string, name: string): string {
 	return trimmed + "\n  - " + name + "\n";
 }
 
-export function enableBackupSecretInKustomization(
+export function enableSecretInKustomization(
 	content: string,
-	fileName = "db-backup.enc.yaml",
+	fileName: string,
 ): string {
 	const listed = new RegExp("^\\s*-\\s*" + escapeRegExp(fileName) + "\\s*$", "m");
 	if (listed.test(content)) return content;
@@ -436,6 +440,13 @@ export function enableBackupSecretInKustomization(
 	}
 
 	throw new Error("Kustomizationen saknar en resources-lista (" + fileName + ")");
+}
+
+export function enableBackupSecretInKustomization(
+	content: string,
+	fileName = DB_BACKUP_SECRET_FILE_NAME,
+): string {
+	return enableSecretInKustomization(content, fileName);
 }
 
 export function addBackupSecretRenamePatch(

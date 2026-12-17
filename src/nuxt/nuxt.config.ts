@@ -29,6 +29,9 @@ export default defineNuxtConfig({
     // Server-only keys
     uptimeKumaUrl: "",
     uptimeKumaApiKey: "",
+    // Skrivande Uptime Kuma-klient (socket.io) för Golden Path-monitorer.
+    uptimeKumaUsername: "",
+    uptimeKumaPassword: "",
     githubUsername: "",
     githubToken: "",
     artificialAnalysisApiKey: "",
@@ -55,6 +58,14 @@ export default defineNuxtConfig({
     portalIdTokenCookie: "portal_id_token",
     // Sätts bara i dev (Kind-dev) - ger skrivande åtgärder utan inloggning.
     portalDevActor: "",
+    // Golden Path: Zitadel-projekt/OIDC-app och SOPS-kryptering av client-secret.
+    // NUXT_ZITADEL_ADMIN_PAT är iam-admin-PAT:en (IAM_OWNER); saknas den
+    // vägrar OIDC-skapandet i stället för att skapa en ostyddad klient.
+    zitadelApiUrl: "https://auth.simonbrundin.com",
+    zitadelAdminPat: "",
+    zitadelOrgId: "",
+    zitadelGrantUsernames: "",
+    goldenPathSopsAgeRecipient: "",
   },
 
   routeRules: {

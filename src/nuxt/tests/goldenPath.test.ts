@@ -5,9 +5,12 @@ import {
   appendInfrastructureApp,
   applyTemplateContent,
   buildInfrastructureFiles,
+  buildOidcSecretManifest,
   defaultServiceDomain,
   enableBackupSecretInKustomization,
+  enableSecretInKustomization,
   hasInfrastructureApp,
+  OIDC_SECRET_FILE_NAME,
   oidcClientSecretName,
   parseGoldenPathInput,
   addBackupSecretRenamePatch,
@@ -23,7 +26,6 @@ function input(overrides: Partial<GoldenPathInput> = {}): GoldenPathInput {
     tier: 3,
     private: true,
     oidc: false,
-    oidcClientId: '',
     publicPaths: [],
     ...overrides,
   }
@@ -70,7 +72,6 @@ test('parseGoldenPathInput fyller i standardvärden och normaliserar', () => {
     tier: 3,
     private: true,
     oidc: false,
-    oidcClientId: '',
     publicPaths: [],
   })
 
@@ -161,19 +162,16 @@ test('parseGoldenPathInput hanterar OIDC-skydd och publika undantag', () => {
   const oidc = parseGoldenPathInput({
     name: 'min-tjanst',
     oidc: true,
-    oidcClientId: ' 404080202956671959 ',
     publicPaths: '/publik/\n/om-oss, /_nuxt\n/publik',
   })
   assert.equal(oidc.ok, true)
   if (!oidc.ok) return
   assert.equal(oidc.input.oidc, true)
-  assert.equal(oidc.input.oidcClientId, '404080202956671959')
   assert.deepEqual(oidc.input.publicPaths, ['/publik', '/om-oss'])
 
   const arrayPaths = parseGoldenPathInput({
     name: 'min-tjanst',
     oidc: true,
-    oidcClientId: '123456',
     publicPaths: ['/publik', '/favicon.ico', '/publik'],
   })
   assert.equal(arrayPaths.ok, true)
@@ -183,7 +181,6 @@ test('parseGoldenPathInput hanterar OIDC-skydd och publika undantag', () => {
   const wholeDomain = parseGoldenPathInput({
     name: 'min-tjanst',
     oidc: true,
-    oidcClientId: '123456',
   })
   assert.equal(wholeDomain.ok, true)
   if (!wholeDomain.ok) return
@@ -192,14 +189,12 @@ test('parseGoldenPathInput hanterar OIDC-skydd och publika undantag', () => {
 
 test('parseGoldenPathInput avvisar ogiltiga OIDC-fält', () => {
   const cases: Array<[Record<string, unknown>, RegExp]> = [
-    [{ name: 'min-tjanst', oidc: true }, /clientID krävs/],
-    [{ name: 'min-tjanst', oidc: true, oidcClientId: 'abc' }, /numeriska/],
     [
-      { name: 'min-tjanst', oidc: true, oidcClientId: '123456', publicPaths: 'publik' },
+      { name: 'min-tjanst', oidc: true, publicPaths: 'publik' },
       /börjar med \//,
     ],
     [
-      { name: 'min-tjanst', oidc: true, oidcClientId: '123456', publicPaths: '/' },
+      { name: 'min-tjanst', oidc: true, publicPaths: '/' },
       /gör hela domänen publik/,
     ],
     [
@@ -207,7 +202,7 @@ test('parseGoldenPathInput avvisar ogiltiga OIDC-fält', () => {
       /kräver att Zitadel-skydd är påslaget/,
     ],
     [
-      { name: 'min-tjanst', oidc: true, oidcClientId: '123456', publicPaths: '/a?b' },
+      { name: 'min-tjanst', oidc: true, publicPaths: '/a?b' },
       /Ogiltig sökväg/,
     ],
   ]
@@ -334,6 +329,27 @@ test('infrastructure-applistan kan kontrolleras och utökas idempotent', () => {
       + '  - mixmaker\n',
   )
   assert.equal(appendInfrastructureApp(updated, 'mixmaker'), updated)
+})
+
+test('buildOidcSecretManifest och enableSecretInKustomization lägger till oidc.enc.yaml', () => {
+  const manifest = buildOidcSecretManifest('kaffe', 'hemlig-klient-hemlighet')
+  assert.match(manifest, /name: kaffe-oidc-client/)
+  assert.match(manifest, /namespace: kaffe/)
+  assert.match(manifest, /type: Opaque/)
+  assert.match(manifest, /client-secret: "hemlig-klient-hemlighet"/)
+
+  const templateSecrets = [
+    'apiVersion: kustomize.config.k8s.io/v1beta1',
+    'kind: Kustomization',
+    'resources: []',
+    '',
+  ].join('\n')
+  const updated = enableSecretInKustomization(templateSecrets, OIDC_SECRET_FILE_NAME)
+  assert.match(updated, /\nresources:\n {2}- oidc\.enc\.yaml\n/)
+  assert.equal(enableSecretInKustomization(updated, OIDC_SECRET_FILE_NAME), updated)
+
+  const both = enableSecretInKustomization(updated, 'db-backup.enc.yaml')
+  assert.match(both, /- oidc\.enc\.yaml\n {2}- db-backup\.enc\.yaml\n/)
 })
 
 test('enableBackupSecretInKustomization lägger till db-backup.enc.yaml', () => {

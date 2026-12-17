@@ -243,3 +243,78 @@ export function formatCertDays(days: number | null): string {
 
 	return `${Math.round(days).toLocaleString("sv-SE")} d`;
 }
+
+/** Jämför monitorer på URL utan avslutande slash (samma normalisering som sync-skriptet). */
+export function normalizeMonitorUrl(url: string): string {
+	return (url ?? "").trim().replace(/\/+$/, "");
+}
+
+/**
+ * Plockar ut is_default-notisernas id:n ur Uptime Kumas notificationList.
+ * Servern skickar antingen en array eller en map keyad på id.
+ */
+export function kumaDefaultNotificationIds(list: unknown): Record<string, true> {
+	const entries = Array.isArray(list)
+		? list
+		: list && typeof list === "object"
+			? Object.values(list)
+			: [];
+
+	const ids: Record<string, true> = {};
+	for (const entry of entries) {
+		if (!entry || typeof entry !== "object") continue;
+		const candidate = entry as { id?: unknown; isDefault?: unknown };
+		if (
+			candidate.isDefault
+			&& candidate.id !== undefined
+			&& candidate.id !== null
+		) {
+			ids[String(candidate.id)] = true;
+		}
+	}
+
+	return ids;
+}
+
+export interface KumaHttpMonitorOptions {
+	name: string;
+	url: string;
+	description?: string;
+	notificationIds?: Record<string, true>;
+	interval?: number;
+	retries?: number;
+	retryInterval?: number;
+}
+
+/**
+ * Payload till Uptime Kumas socket.io-handler "add". Fälten matchar
+ * server.js i louislam/uptime-kuma 2.5.3 - okända fält och tomma listor
+ * krävs för att raden ska sparas.
+ */
+export function buildKumaHttpMonitorPayload(
+	options: KumaHttpMonitorOptions,
+): Record<string, unknown> {
+	return {
+		type: "http",
+		name: options.name,
+		url: options.url,
+		method: "GET",
+		description: options.description ?? "",
+		accepted_statuscodes: ["200-399"],
+		interval: options.interval ?? 60,
+		retryInterval: options.retryInterval ?? 60,
+		resendInterval: 0,
+		maxretries: options.retries ?? 2,
+		timeout: 48,
+		maxredirects: 10,
+		upsideDown: false,
+		active: true,
+		ignoreTls: false,
+		expiryNotification: false,
+		notificationIDList: options.notificationIds ?? {},
+		conditions: [],
+		kafkaProducerBrokers: [],
+		kafkaProducerSaslOptions: {},
+		rabbitmqNodes: [],
+	};
+}

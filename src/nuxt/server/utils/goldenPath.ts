@@ -16,16 +16,31 @@ import {
 	appendInfrastructureApp,
 	applyTemplateContent,
 	buildInfrastructureFiles,
+	buildOidcSecretManifest,
 	DEFAULT_ROOT_DOMAIN,
 	enableBackupSecretInKustomization,
+	enableSecretInKustomization,
 	hasInfrastructureApp,
-	parseGoldenPathInput,
+	OIDC_SECRET_FILE_NAME,
 	oidcClientSecretName,
+	PREVIEW_OIDC_CLIENT_ID,
+	parseGoldenPathInput,
 	addBackupSecretRenamePatch,
 	TEMPLATE_REPO_NAME,
 } from "#shared/utils/goldenPath";
 import { githubRequest, type GitHubFetchResult } from "./github";
 import { createPullRequestWithFiles } from "./githubPullRequest";
+import { encryptSopsYaml, SopsEncryptError } from "./sops";
+import {
+	deleteZitadelProject,
+	provisionZitadelOidcApp,
+	ZitadelError,
+} from "./zitadel";
+import {
+	ensureUptimeKumaMonitor,
+	readUptimeKumaProvisionConfig,
+	type ProvisionedUptimeKumaMonitor,
+} from "./uptimeKumaProvisioning";
 
 export class GoldenPathError extends Error {
 	statusCode: number;
@@ -41,10 +56,13 @@ function fail(message: string, statusCode = 422): never {
 	throw new GoldenPathError(message, statusCode);
 }
 
-function oidcConfigFor(input: GoldenPathInput): GoldenPathOidcConfig | null {
+function oidcConfigFor(
+	input: GoldenPathInput,
+	clientID: string,
+): GoldenPathOidcConfig | null {
 	if (!input.oidc) return null;
 	return {
-		clientID: input.oidcClientId,
+		clientID,
 		clientSecretName: oidcClientSecretName(input.name),
 		publicPaths: input.publicPaths,
 	};
@@ -83,10 +101,16 @@ interface TemplateCacheEntry {
 interface GoldenPathPlan {
 	owner: string;
 	input: GoldenPathInput;
+	oidc: GoldenPathOidcConfig | null;
 	repoTree: Map<string, RenderedRepoFile>;
 	repoChanges: GoldenPathRepoFileChange[];
 	infraFiles: GoldenPathInfraFile[];
 	nextSteps: string[];
+}
+
+interface GoldenPathPlanOptions {
+	oidcClientId?: string;
+	encryptedOidcSecret?: string;
 }
 
 let templateCache: TemplateCacheEntry | null = null;
@@ -182,11 +206,13 @@ async function loadTemplateFiles(
 
 async function buildGoldenPathPlan(
 	rawInput: unknown,
+	options: GoldenPathPlanOptions = {},
 ): Promise<GoldenPathPlan> {
 	const owner = ownerFromConfig();
 	const parsed = parseGoldenPathInput(rawInput, DEFAULT_ROOT_DOMAIN);
 	if (!parsed.ok) throw new GoldenPathError(parsed.message, parsed.statusCode);
 	const input = parsed.input;
+	const oidcClientId = options.oidcClientId || PREVIEW_OIDC_CLIENT_ID;
 
 	const repoFullName = `${owner}/${input.name}`;
 	const repoCheck = await githubRequest<unknown>(
@@ -234,7 +260,7 @@ async function buildGoldenPathPlan(
 		}
 
 		const text = file.bytes.toString("utf8");
-		const rendered = applyTemplateContent(path, text, input);
+		const rendered = applyTemplateContent(path, text, { ...input, oidcClientId });
 		if (rendered !== text) repoChanges.push({ path, action: "rewrite" });
 		repoTree.set(path, { mode: file.mode, content: rendered });
 	}
@@ -248,7 +274,13 @@ async function buildGoldenPathPlan(
 		);
 	}
 	try {
-		const updatedSecrets = enableBackupSecretInKustomization(secretsEntry.content);
+		let updatedSecrets = enableBackupSecretInKustomization(secretsEntry.content);
+		if (input.oidc) {
+			updatedSecrets = enableSecretInKustomization(
+				updatedSecrets,
+				OIDC_SECRET_FILE_NAME,
+			);
+		}
 		if (updatedSecrets !== secretsEntry.content) {
 			repoTree.set(secretsKustomizationPath, {
 				mode: secretsEntry.mode,
@@ -270,6 +302,16 @@ async function buildGoldenPathPlan(
 				: "kunde inte uppdatera secrets/kustomization.yaml",
 			502,
 		);
+	}
+
+	if (input.oidc) {
+		const oidcSecretPath = `environments/prod/secrets/${OIDC_SECRET_FILE_NAME}`;
+		repoTree.set(oidcSecretPath, {
+			mode: "100644",
+			content: options.encryptedOidcSecret
+				?? "# Platshållare: OIDC-hemligheten SOPS-krypteras när tjänsten skapas.\n",
+		});
+		repoChanges.push({ path: oidcSecretPath, action: "add" });
 	}
 
 	const backupSourcePath = "environments/production/db/dashboard-db-backup.enc.yaml";
@@ -324,7 +366,7 @@ async function buildGoldenPathPlan(
 
 	repoChanges.sort((a, b) => a.path.localeCompare(b.path));
 
-	const oidc = oidcConfigFor(input);
+	const oidc = oidcConfigFor(input, oidcClientId);
 	const nextSteps = [
 		`Nya images byggs av CI i ${repoFullName} på första pushen. Vänta på grön körning (och att environments/prod/app.yaml fått commit-SHA-taggar) innan du mergar infra-PR:en, annars startar poddarna på :main-taggen innan imagen finns.`,
 		`Granska och merga PR:en i infrastructure - sedan skapar Flux namespace ${input.name}, App-resursen ${input.name}, databasen ${input.name}-db och HTTPRoute för ${input.domain}.`,
@@ -334,16 +376,25 @@ async function buildGoldenPathPlan(
 		const exceptions = oidc.publicPaths.length > 0
 			? ` Publika undantag: ${oidc.publicPaths.join(", ")} (/_nuxt, /fonts, /images och /favicon.ico blir också publika via HTTPRoute app-public).`
 			: "";
-		nextSteps.push(
-			`Zitadel-skydd är påslaget med clientID ${oidc.clientID}. Skapa OIDC-appen i Zitadel (redirect URL https://${input.domain}/oauth2/callback, post-logout https://${input.domain}/logout och https://${input.domain}/), lägg client-secret i en SOPS-fil environments/prod/secrets/oidc.enc.yaml som Secret ${oidc.clientSecretName} (nyckeln client-secret) och lista filen i secrets/kustomization.yaml.${exceptions}`,
-		);
+		if (options.oidcClientId) {
+			nextSteps.push(
+				`Zitadel-klienten är skapad med clientID ${oidc.clientID} i ett eget Zitadel-projekt med rollen viewer. SOPS-hemligheten ${oidc.clientSecretName} ligger i environments/prod/secrets/oidc.enc.yaml (Secret ${oidc.clientSecretName}, nyckeln client-secret).${exceptions}`,
+			);
+		} else {
+			nextSteps.push(
+				`Zitadel-skyddet är påslaget: en egen OIDC-klient i ett eget Zitadel-projekt med rollen viewer och SOPS-hemligheten ${oidc.clientSecretName} skapas automatiskt när du klickar Skapa tjänst. clientID tilldelas av Zitadel och skrivs in i environments/prod/app.yaml.${exceptions}`,
+			);
+		}
 	} else {
 		nextSteps.push(
 			"OIDC/Zitadel är inte påslaget - lägg till spec.oidc i environments/prod/app.yaml manuellt om tjänsten ska skyddas.",
 		);
 	}
+	nextSteps.push(
+		`En Uptime Kuma-monitor för https://${input.domain} skapas automatiskt när tjänsten skapas (den larmar tills tjänsten är deployad och svarar med 200-399).`,
+	);
 
-	return { owner, input, repoTree, repoChanges, infraFiles, nextSteps };
+	return { owner, input, oidc, repoTree, repoChanges, infraFiles, nextSteps };
 }
 
 export async function previewGoldenPath(
@@ -361,7 +412,7 @@ export async function previewGoldenPath(
 		private: plan.input.private,
 		repoFiles: plan.repoChanges,
 		infrastructureFiles: plan.infraFiles,
-		oidc: oidcConfigFor(plan.input),
+		oidc: plan.oidc,
 		nextSteps: plan.nextSteps,
 	};
 }
@@ -379,13 +430,12 @@ function buildGoldenPathPullRequestBody(
 		`- Tier: ${input.tier}`,
 	];
 	if (input.description) lines.push(`- Beskrivning: ${input.description}`);
-	if (input.oidc) {
-		const oidc = oidcConfigFor(input);
-		const exceptions = oidc?.publicPaths.length
-			? ` (publika undantag: ${oidc.publicPaths.join(", ")})`
+	if (plan.oidc) {
+		const exceptions = plan.oidc.publicPaths.length
+			? ` (publika undantag: ${plan.oidc.publicPaths.join(", ")})`
 			: "";
 		lines.push(
-			`- OIDC: Zitadel-skydd med clientID ${input.oidcClientId}${exceptions}`,
+			`- OIDC: Zitadel-skydd med clientID ${plan.oidc.clientID}${exceptions}`,
 		);
 	} else {
 		lines.push("- OIDC: av (publik domän)");
@@ -406,10 +456,32 @@ function buildGoldenPathPullRequestBody(
 	return lines.join("\n");
 }
 
-export async function createGoldenPathService(
-	rawInput: unknown,
+async function provisionKumaMonitorFor(
+	input: GoldenPathInput,
+): Promise<{ monitor?: ProvisionedUptimeKumaMonitor; warning?: string }> {
+	const config = readUptimeKumaProvisionConfig();
+	if (!config) {
+		return {
+			warning: `Uptime Kuma är inte konfigurerat - monitorn för https://${input.domain} får läggas upp manuellt.`,
+		};
+	}
+	try {
+		const monitor = await ensureUptimeKumaMonitor({
+			name: input.name,
+			domain: input.domain,
+			description: `Golden Path ${input.name}`,
+		});
+		return { monitor };
+	} catch (error: unknown) {
+		const message = error instanceof Error ? error.message : String(error);
+		return { warning: `Uptime Kuma-monitorn kunde inte skapas: ${message}` };
+	}
+}
+
+async function createGoldenPathServiceFromPlan(
+	plan: GoldenPathPlan,
+	state: { committed: boolean },
 ): Promise<GoldenPathResult> {
-	const plan = await buildGoldenPathPlan(rawInput);
 	const { owner, input } = plan;
 	const repoFullName = `${owner}/${input.name}`;
 
@@ -498,6 +570,7 @@ export async function createGoldenPathService(
 		{ body: { sha: commitSha, force: false } },
 	);
 	if (refRes.error) githubFail(refRes, "kunde inte uppdatera main-grenen");
+	state.committed = true;
 
 	const infraRepo = `${owner}/infrastructure`;
 	const branch = `bot/golden-path-${input.name}`;
@@ -519,6 +592,10 @@ export async function createGoldenPathService(
 		);
 	}
 
+	const monitorResult = await provisionKumaMonitorFor(input);
+	const nextSteps = [...plan.nextSteps];
+	if (monitorResult.warning) nextSteps.push(monitorResult.warning);
+
 	return {
 		success: true,
 		message: `Tjänsten ${input.name} är skapad: ${repoFullName} och PR #${pr.prNumber} i infrastructure.`,
@@ -534,7 +611,53 @@ export async function createGoldenPathService(
 		},
 		repoFiles: plan.repoTree.size,
 		infrastructureFiles: plan.infraFiles.length,
-		oidc: oidcConfigFor(input),
-		nextSteps: plan.nextSteps,
+		oidc: plan.oidc,
+		monitor: monitorResult.monitor,
+		nextSteps,
 	};
+}
+
+export async function createGoldenPathService(
+	rawInput: unknown,
+): Promise<GoldenPathResult> {
+	const preflight = await buildGoldenPathPlan(rawInput);
+	const { input } = preflight;
+	let plan = preflight;
+	let provisionedProjectId: string | null = null;
+	const state = { committed: false };
+
+	try {
+		if (input.oidc) {
+			const provisioned = await provisionZitadelOidcApp({
+				name: input.name,
+				domain: input.domain,
+			});
+			provisionedProjectId = provisioned.projectId;
+			const encryptedOidcSecret = await encryptSopsYaml(
+				buildOidcSecretManifest(input.name, provisioned.clientSecret),
+				String(useRuntimeConfig().goldenPathSopsAgeRecipient || ""),
+			);
+			plan = await buildGoldenPathPlan(rawInput, {
+				oidcClientId: provisioned.clientID,
+				encryptedOidcSecret,
+			});
+		}
+		return await createGoldenPathServiceFromPlan(plan, state);
+	} catch (error: unknown) {
+		if (provisionedProjectId && !state.committed) {
+			try {
+				await deleteZitadelProject(provisionedProjectId);
+			} catch (cleanupError: unknown) {
+				console.error(
+					"Kunde inte städa Zitadel-projektet",
+					provisionedProjectId,
+					cleanupError,
+				);
+			}
+		}
+		if (error instanceof ZitadelError || error instanceof SopsEncryptError) {
+			throw new GoldenPathError(error.message, error.statusCode);
+		}
+		throw error;
+	}
 }

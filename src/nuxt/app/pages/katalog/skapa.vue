@@ -25,7 +25,6 @@ const form = reactive({
   tier: '3',
   visibility: 'private',
   oidc: false,
-  oidcClientId: '',
   publicPaths: '',
 })
 
@@ -85,7 +84,6 @@ function payload() {
     tier: form.tier,
     private: form.visibility === 'private',
     oidc: form.oidc,
-    oidcClientId: form.oidc ? form.oidcClientId : '',
     publicPaths: form.oidc ? form.publicPaths : '',
   }
 }
@@ -154,7 +152,6 @@ function resetForm() {
   form.tier = '3'
   form.visibility = 'private'
   form.oidc = false
-  form.oidcClientId = ''
   form.publicPaths = ''
   preview.value = null
   result.value = null
@@ -230,8 +227,8 @@ function resetForm() {
             PostgreSQL via Crossplane App) och öppnar en PR i <code>infrastructure</code> som
             lägger till Flux-kustomizationen. Repot skapas direkt på GitHub; inget deployas
             förrän PR:en mergas. Databasbackup med samma R2-nyckel som övriga appar ingår;
-            Zitadel-skydd och publika undantag kan väljas nedan (Zitadel-klienten och
-            SOPS-hemligheten skapas manuellt).
+            Zitadel-skydd och publika undantag kan väljas nedan. Zitadel-klienten,
+            SOPS-hemligheten och Uptime Kuma-monitorn skapas automatiskt när tjänsten skapas.
           </p>
         </div>
 
@@ -304,19 +301,9 @@ function resetForm() {
               </p>
             </div>
             <template v-if="form.oidc">
-              <UFormField
-                label="Zitadel clientID"
-                required
-                help="Numeriskt klient-id från Zitadels OIDC-app. Skapa klienten med redirect URL https://<domän>/oauth2/callback först."
-              >
-                <UInput
-                  v-model="form.oidcClientId"
-                  class="w-full"
-                  placeholder="t.ex. 404080202956671959"
-                  inputmode="numeric"
-                  :disabled="formLocked"
-                />
-              </UFormField>
+              <p class="text-xs text-muted">
+                Zitadel-klienten skapas automatiskt i ett eget projekt med rollen viewer.
+              </p>
               <UFormField
                 label="Publika undantag"
                 help="En sökväg per rad, t.ex. /publik. Tomt = hela domänen kräver inloggning. /_nuxt, /fonts, /images och /favicon.ico görs alltid publika."
@@ -369,7 +356,7 @@ function resetForm() {
               · {{ preview.oidc ? 'Zitadel-skyddad' : 'publik (ingen OIDC)' }}
             </p>
             <p v-if="preview.oidc" class="text-muted">
-              clientID <code>{{ preview.oidc.clientID }}</code>
+              Zitadel-klienten skapas automatiskt
               · Secret <code>{{ preview.oidc.clientSecretName }}</code>
               <template v-if="preview.oidc.publicPaths.length">
                 · publika undantag <code>{{ preview.oidc.publicPaths.join(', ') }}</code>

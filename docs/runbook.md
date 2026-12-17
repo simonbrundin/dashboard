@@ -86,6 +86,7 @@ och dekrypteras av Flux (`sops-age`). Värdena finns i 1Password.
 | `dashboard-github` | `NUXT_GITHUB_USERNAME`, `NUXT_GITHUB_TOKEN` |
 | `dashboard-uptime-kuma` | `NUXT_UPTIME_KUMA_URL`, `NUXT_UPTIME_KUMA_API_KEY` |
 | `dashboard-oidc-secret` | `client-id`, `client-secret` för Zitadel-klienten |
+| `dashboard-golden-path` | `NUXT_ZITADEL_ADMIN_PAT`, `NUXT_ZITADEL_ORG_ID`, `NUXT_ZITADEL_GRANT_USERNAMES`, `NUXT_GOLDEN_PATH_SOPS_AGE_RECIPIENT`, `NUXT_UPTIME_KUMA_USERNAME`, `NUXT_UPTIME_KUMA_PASSWORD` |
 | `dashboard-talosconfig` | `config` - monteras på `/home/nuxt/.talos` |
 
 Dekrypt av en enskild fil: `sops --decrypt <fil>.enc.yaml`. Klartext ska aldrig

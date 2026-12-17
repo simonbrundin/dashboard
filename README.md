@@ -239,13 +239,29 @@ Workflows (write) och Pull requests (write) - annars kan varken repot,
 Lokalt gh" har alla fyra. Vänta på att CI i det nya repot byggt images och
 uppdaterat `environments/prod/app.yaml` innan infrastructure-PR:en mergas.
 
-Är Zitadel-skydd påslaget behöver du fortfarande skapa OIDC-appen i Zitadel
-(clientID:t anges i formuläret; redirect URL
+Med Zitadel-skydd påslaget skapar Golden Path automatiskt ett eget
+Zitadel-projekt (`projectRoleCheck`, `hasProjectCheck` och
+`projectRoleAssertion`), rollen `viewer` och en OIDC-app med redirect
 `https://<domän>/oauth2/callback`, post-logout `https://<domän>/logout` och
-`https://<domän>/`) och lägga `client-secret` i en ny SOPS-krypterad
-`environments/prod/secrets/oidc.enc.yaml` som Secret `<namn>-oidc-client`
-(nyckeln `client-secret`), samt lista filen i `secrets/kustomization.yaml`.
-Next steps i förhandsvisningen påminner om detta.
+`https://<domän>/`. Klientens `clientID` skrivs in i
+`environments/prod/app.yaml` och `client-secret` SOPS-krypteras (med `sops`
++ `age` i dashboard-imagen) till `environments/prod/secrets/oidc.enc.yaml`
+som Secret `<namn>-oidc-client` (nyckeln `client-secret`) och listas i
+`secrets/kustomization.yaml`. Rollen `viewer` ges till användarna i
+`NUXT_ZITADEL_GRANT_USERNAMES`. Om ett senare GitHub-steg fallerar innan
+första commiten städas Zitadel-projektet bort igen.
+
+Golden Path skapar också en HTTP-monitor i Uptime Kuma för `https://<domän>`
+(`accepted_statuscodes: 200-399`, 60 s intervall, 2 omförsök, default-notiser)
+över Uptime Kumas socket.io-API. Monitorn larmar tills tjänsten är deployad;
+kunde den inte skapas läggs en varning i next steps i stället för att hela
+skapandet fallerar.
+
+Krav för automatiken: `NUXT_ZITADEL_ADMIN_PAT` (IAM_OWNER),
+`NUXT_ZITADEL_ORG_ID`, `NUXT_ZITADEL_GRANT_USERNAMES`,
+`NUXT_GOLDEN_PATH_SOPS_AGE_RECIPIENT` samt `NUXT_UPTIME_KUMA_USERNAME` och
+`NUXT_UPTIME_KUMA_PASSWORD` (utöver `NUXT_UPTIME_KUMA_URL`). I prod ligger de i
+secretet `dashboard-golden-path` (utom Kuma-URL:en/API-nyckeln, som ligger i `dashboard-uptime-kuma`).
 
 ### Behörigheter och aktivitetslogg
 
