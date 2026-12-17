@@ -18,6 +18,13 @@ spec:
       # PANIC. Med tak tappas slotten i stället och standbyn klonas om.
       max_slot_wal_keep_size: "256MB"
   instances: 3
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 1Gi
 
   # Poddplacering: instansen ska helst köra på en nod som har en Longhorn-disk
   # med taggen "ssd". `cnpg`-klassen har dataLocality: best-effort, så Longhorn
