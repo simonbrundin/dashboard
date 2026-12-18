@@ -10,6 +10,7 @@ import {
 	sameDevice,
 	type CosiMount,
 	type MountUsage,
+	type TalosQuery,
 } from "../utils/talosDisks";
 import type {
 	DisksNode,
@@ -17,6 +18,7 @@ import type {
 	DisksSummary,
 	LonghornDiskState,
 	PhysicalDisk,
+	TalosPhysicalDisk,
 } from "#shared/types/disks";
 
 /**
@@ -72,6 +74,11 @@ export function isCandidate(disk: PhysicalDisk): boolean {
 	return disk.unconfigured;
 }
 
+/** Tomt svar när ett Talos-anrop kastade oväntat fel. */
+function emptyQuery<T>(): TalosQuery<T> {
+	return { byNode: new Map<string, T[]>(), failures: [] };
+}
+
 export default eventHandler(async (): Promise<DisksResponse> => {
 	const warnings: string[] = [];
 	const workers = TALOS_NODES.filter((node) => node.machineType === "worker");
@@ -80,15 +87,15 @@ export default eventHandler(async (): Promise<DisksResponse> => {
 	const [physical, mounts, usage, longhornNodes, replicas] = await Promise.all([
 		physicalDisksByNode(workerIps).catch((error: unknown) => {
 			warnings.push(`Talos-diskar: ${String(error)}`);
-			return new Map<string, PhysicalDisk[]>();
+			return emptyQuery<TalosPhysicalDisk>();
 		}),
 		cosiMountsByNode(workerIps).catch((error: unknown) => {
 			warnings.push(`Talos-monteringar: ${String(error)}`);
-			return new Map<string, CosiMount[]>();
+			return emptyQuery<CosiMount>();
 		}),
 		mountUsageByNode(workerIps).catch((error: unknown) => {
 			warnings.push(`Talos-utnyttjande: ${String(error)}`);
-			return new Map<string, MountUsage[]>();
+			return emptyQuery<MountUsage>();
 		}),
 		kubectlJson<{ items?: LonghornNode[] }>([
 			"get",
@@ -111,6 +118,25 @@ export default eventHandler(async (): Promise<DisksResponse> => {
 	if (!longhornNodes) {
 		warnings.push(
 			"Longhorn kunde inte läsas. Saknas RBAC för longhorn.io i dashboardens ClusterRole?",
+		);
+	}
+
+	// Noder som inte svarade på Talos-frågorna. `talosctl` avbryter hela
+	// batch-anropet när en nod är nere, så queryTalos har frågat varje nod för
+	// sig - data saknas bara för den som inte svarade. En varning per nod så
+	// tomma listor inte ser ut som att noden saknar diskar.
+	const talosFailures = new Map<string, string>();
+	for (const result of [physical, mounts, usage]) {
+		for (const failure of result.failures) {
+			if (!talosFailures.has(failure.ip)) {
+				talosFailures.set(failure.ip, failure.message);
+			}
+		}
+	}
+	for (const [ip, message] of talosFailures) {
+		const worker = workers.find((node) => node.ip === ip);
+		warnings.push(
+			`Talos svarar inte för ${worker?.id ?? ip} (${ip}): ${message}. Nodens fysiska diskar och monteringar kunde inte läsas.`,
 		);
 	}
 
@@ -141,8 +167,10 @@ export default eventHandler(async (): Promise<DisksResponse> => {
 	const nodes: DisksNode[] = [];
 
 	for (const worker of workers) {
-		const nodeMounts = mounts.get(worker.ip) ?? [];
-		const nodeUsage = usage.get(worker.ip) ?? [];
+		const nodeMounts = mounts.byNode.get(worker.ip) ?? [];
+		const nodeUsage = usage.byNode.get(worker.ip) ?? [];
+		const talosError = talosFailures.get(worker.ip) ?? null;
+		const mountTargets = nodeMounts.map((mount) => mount.target);
 		const lhNode = (longhornNodes?.items ?? []).find(
 			(item) => item.metadata?.name === worker.id,
 		);
@@ -151,7 +179,7 @@ export default eventHandler(async (): Promise<DisksResponse> => {
 		const ephemeral = nodeMounts.find((mount) => mount.id === "EPHEMERAL");
 		const systemSource = ephemeral?.source ?? "";
 
-		const physicalDisks = (physical.get(worker.ip) ?? []).map((disk) => {
+		const physicalDisks = (physical.byNode.get(worker.ip) ?? []).map((disk) => {
 			const mount = nodeMounts.find((candidate) =>
 				sameDevice(disk.device, candidate.source),
 			);
@@ -165,6 +193,7 @@ export default eventHandler(async (): Promise<DisksResponse> => {
 			const longhornDisk = longhornDiskForMount(
 				lhNode?.spec?.disks ?? {},
 				mount?.target ?? null,
+				mountTargets,
 			);
 			const tags = longhornDisk
 				? (lhNode?.spec?.disks?.[longhornDisk]?.tags ?? [])
@@ -216,6 +245,7 @@ export default eventHandler(async (): Promise<DisksResponse> => {
 			name: worker.id,
 			ip: worker.ip,
 			longhornReady: conditionTrue(lhNode?.status?.conditions, "Ready"),
+			talosError,
 			physical: physicalDisks,
 			longhornDisks,
 			candidates: physicalDisks.filter(isCandidate).map((disk) => disk.device),

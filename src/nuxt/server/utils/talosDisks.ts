@@ -1,5 +1,5 @@
 import YAML from "yaml";
-import { runTalosctl } from "./talos";
+import { runTalosctl, type TalosctlResult } from "./talos";
 import type {
 	DiskById,
 	DiskType,
@@ -84,6 +84,77 @@ export function parseCosiResources(output: string): CosiResource[] {
 	}
 }
 
+/** Sättet `runTalosctl` anropas på. Injicerbar så testerna kan styra svaret. */
+export type TalosRunner = (
+	args: string[],
+	nodes?: string,
+) => Promise<TalosctlResult>;
+
+/** En nod som inte svarade på en Talos-fråga. */
+export interface TalosQueryFailure {
+	/** Nodens IP, samma nyckel som `byNode` använder. */
+	ip: string;
+	/** Första raden ur talosctls felmeddelande. */
+	message: string;
+}
+
+/** Svar från en Talos-fråga: data per nod plus de noder som inte svarade. */
+export interface TalosQuery<T> {
+	byNode: Map<string, T[]>;
+	failures: TalosQueryFailure[];
+}
+
+function failureMessage(stderr: string): string {
+	const line = stderr
+		.trim()
+		.split("\n")
+		.find((candidate) => candidate.trim());
+	return line?.trim() || "okänt fel";
+}
+
+/**
+ * Läser en Talos-resurs för en lista noder.
+ *
+ * `talosctl` avbryter HELA anropet när en nod i listan inte svarar: exit 1 och
+ * tom stdout. Att bara läsa stdout gav då tomma listor för alla noder, och
+ * diskvyn visade "saknar montering" trots att bara en nod var nere
+ * (2026-12-17 och 2026-12-18). Därför: fall tillbaka på ett anrop per nod när
+ * batch-anropet misslyckas, och rapportera vilka noder som inte svarade så
+ * anroparen kan varna i stället för att visa tomma listor.
+ */
+export async function queryTalos<T>(
+	nodeIps: readonly string[],
+	args: string[],
+	parse: (output: string) => Map<string, T[]>,
+	run: TalosRunner = runTalosctl,
+): Promise<TalosQuery<T>> {
+	const byNode = new Map<string, T[]>();
+	if (nodeIps.length === 0) {
+		return { byNode, failures: [] };
+	}
+
+	const batch = await run(args, nodeIps.join(","));
+	if (batch.success) {
+		return { byNode: parse(batch.stdout), failures: [] };
+	}
+
+	const failures: TalosQueryFailure[] = [];
+	const results = await Promise.all(
+		nodeIps.map(async (ip) => ({ ip, result: await run(args, ip) })),
+	);
+	for (const { ip, result } of results) {
+		if (!result.success) {
+			failures.push({ ip, message: failureMessage(result.stderr) });
+			continue;
+		}
+		for (const [node, items] of parse(result.stdout)) {
+			byNode.set(node, [...(byNode.get(node) ?? []), ...items]);
+		}
+	}
+
+	return { byNode, failures };
+}
+
 /**
  * Klassar ett by-id-alias så att vyn kan varna för brygg-id:n.
  *
@@ -149,17 +220,13 @@ export function isRealDisk(id: string, spec: Record<string, unknown>): boolean {
 	return numberField(spec, "size") >= MIN_DISK_BYTES;
 }
 
-/** Fysiska diskar per nod. */
-export async function physicalDisksByNode(
-	nodeIps: readonly string[],
-): Promise<Map<string, TalosPhysicalDisk[]>> {
-	const { stdout } = await runTalosctl(
-		["get", "disks", "-o", "yaml"],
-		nodeIps.join(","),
-	);
+/** Tolkar `talosctl get disks -o yaml` per nod. */
+export function parsePhysicalDisks(
+	output: string,
+): Map<string, TalosPhysicalDisk[]> {
 	const byNode = new Map<string, TalosPhysicalDisk[]>();
 
-	for (const resource of parseCosiResources(stdout)) {
+	for (const resource of parseCosiResources(output)) {
 		if (!isRealDisk(resource.id, resource.spec)) {
 			continue;
 		}
@@ -189,17 +256,24 @@ export async function physicalDisksByNode(
 	return byNode;
 }
 
-/** Monterade Talos-volymer per nod. */
-export async function cosiMountsByNode(
+/** Fysiska diskar per nod, plus de noder som inte svarade. */
+export async function physicalDisksByNode(
 	nodeIps: readonly string[],
-): Promise<Map<string, CosiMount[]>> {
-	const { stdout } = await runTalosctl(
-		["get", "mounts", "-o", "yaml"],
-		nodeIps.join(","),
+	run: TalosRunner = runTalosctl,
+): Promise<TalosQuery<TalosPhysicalDisk>> {
+	return queryTalos(
+		nodeIps,
+		["get", "disks", "-o", "yaml"],
+		parsePhysicalDisks,
+		run,
 	);
+}
+
+/** Tolkar `talosctl get mounts -o yaml` per nod. */
+export function parseCosiMounts(output: string): Map<string, CosiMount[]> {
 	const byNode = new Map<string, CosiMount[]>();
 
-	for (const resource of parseCosiResources(stdout)) {
+	for (const resource of parseCosiResources(output)) {
 		const mount: CosiMount = {
 			id: resource.id,
 			source: stringField(resource.spec, "source"),
@@ -210,6 +284,19 @@ export async function cosiMountsByNode(
 	}
 
 	return byNode;
+}
+
+/** Monterade Talos-volymer per nod, plus de noder som inte svarade. */
+export async function cosiMountsByNode(
+	nodeIps: readonly string[],
+	run: TalosRunner = runTalosctl,
+): Promise<TalosQuery<CosiMount>> {
+	return queryTalos(
+		nodeIps,
+		["get", "mounts", "-o", "yaml"],
+		parseCosiMounts,
+		run,
+	);
 }
 
 /**
@@ -245,12 +332,12 @@ export function parseMountUsage(output: string): Map<string, MountUsage[]> {
 	return byNode;
 }
 
-/** Utnyttjande per monteringspunkt för flera noder. */
+/** Utnyttjande per monteringspunkt för flera noder, plus de noder som inte svarade. */
 export async function mountUsageByNode(
 	nodeIps: readonly string[],
-): Promise<Map<string, MountUsage[]>> {
-	const { stdout } = await runTalosctl(["mounts"], nodeIps.join(","));
-	return parseMountUsage(stdout);
+	run: TalosRunner = runTalosctl,
+): Promise<TalosQuery<MountUsage>> {
+	return queryTalos(nodeIps, ["mounts"], parseMountUsage, run);
 }
 
 /**
@@ -330,18 +417,35 @@ export function rotationalDisagrees(
  * monteringen `/var` - inte en egen monteringspunkt. Exakt jämförelse gav
  * därför `pathExists: false` på varje nod och en falsk varning om att sökvägen
  * saknades.
+ *
+ * `otherMountPoints` är nodens övriga monteringar. En djupare montering äger
+ * sökvägen: `/var/mnt/ssd-1` ligger under `/var` (EPHEMERAL), men är en egen
+ * montering. Utan den kontrollen associerades systemdisken med `ssd-1`, fick
+ * dess tagg och disktyp och visade samma Longhorn-rad två gånger.
  */
 export function longhornDiskForMount(
 	disks: Record<string, { path?: string }>,
 	mountPoint: string | null,
+	otherMountPoints: readonly string[] = [],
 ): string | null {
 	if (!mountPoint) return null;
 	const target = mountPoint.replace(/\/$/, "");
+	const nestedTargets = otherMountPoints
+		.map((point) => point.replace(/\/$/, ""))
+		.filter((point) => point.length > target.length);
 	for (const [name, spec] of Object.entries(disks)) {
 		const path = (spec.path ?? "").replace(/\/$/, "");
-		if (path === target || path.startsWith(`${target}/`)) {
-			return name;
+		if (!path || !(path === target || path.startsWith(`${target}/`))) {
+			continue;
 		}
+		if (
+			nestedTargets.some(
+				(nested) => path === nested || path.startsWith(`${nested}/`),
+			)
+		) {
+			continue;
+		}
+		return name;
 	}
 	return null;
 }

@@ -7,9 +7,12 @@ import {
   longhornDiskForMount,
   parseCosiResources,
   parseMountUsage,
+  physicalDisksByNode,
   pickSelectorAlias,
+  queryTalos,
   rotationalDisagrees,
-  sameDevice
+  sameDevice,
+  type TalosRunner
 } from '../server/utils/talosDisks.ts'
 
 /**
@@ -325,4 +328,116 @@ test('longhornDiskForMount matchar standarddisken under /var', () => {
   assert.equal(longhornDiskForMount(disks, '/var/mnt/ssd-1'), 'ssd-1')
   assert.equal(longhornDiskForMount(disks, null), null)
   assert.equal(longhornDiskForMount(disks, '/var/mnt/hdd-1'), null, 'ingen prefixmiss')
+})
+
+// ── Regressioner från diskvyn 2026-12-18 ────────────────────────────────────
+
+test('longhornDiskForMount låter en egen montering äga sökvägen under /var', () => {
+  // /var/mnt/ssd-1 ligger under EPHEMERALs /var men är en egen montering.
+  // Utan den kontrollen associerades systemdisken (eMMC på /var) med ssd-1,
+  // fick dess tagg och disktyp och visade samma Longhorn-rad två gånger.
+  const disks = { 'ssd-1': { path: '/var/mnt/ssd-1' } }
+  const mounts = ['/var', '/var/mnt/ssd-1']
+
+  assert.equal(
+    longhornDiskForMount(disks, '/var', mounts),
+    null,
+    'systemdisken ska inte ärva ssd-1'
+  )
+  assert.equal(longhornDiskForMount(disks, '/var/mnt/ssd-1', mounts), 'ssd-1')
+  // Utan kännedom om de andra monteringarna finns inget att jämföra med.
+  assert.equal(longhornDiskForMount(disks, '/var'), 'ssd-1')
+})
+
+test('queryTalos läser hela batchen när den lyckas', async () => {
+  const calls: string[] = []
+  const run: TalosRunner = async (_args, nodes) => {
+    calls.push(nodes ?? '')
+    return { success: true, stdout: 'batch', stderr: '' }
+  }
+  const parse = () =>
+    new Map([
+      ['10.10.10.21', ['a']],
+      ['10.10.10.23', ['b']]
+    ])
+
+  const result = await queryTalos(['10.10.10.21', '10.10.10.23'], ['get', 'mounts'], parse, run)
+
+  assert.deepEqual(calls, ['10.10.10.21,10.10.10.23'])
+  assert.deepEqual(result.byNode.get('10.10.10.21'), ['a'])
+  assert.deepEqual(result.byNode.get('10.10.10.23'), ['b'])
+  assert.deepEqual(result.failures, [])
+})
+
+test('queryTalos frågar varje nod när en nod i batchen är nere', async () => {
+  // talosctl avbryter hela anropet (exit 1, tom stdout) när en nod inte
+  // svarar. Då ska övriga noder fortfarande läsas och den döda rapporteras.
+  const calls: string[] = []
+  const run: TalosRunner = async (_args, nodes) => {
+    calls.push(nodes ?? '')
+    if (nodes === '10.10.10.21,10.10.10.23') {
+      return {
+        success: false,
+        stdout: '',
+        stderr: '10.10.10.23: error getting server version: no route to host'
+      }
+    }
+    if (nodes === '10.10.10.21') {
+      return { success: true, stdout: 'ok-21', stderr: '' }
+    }
+    return {
+      success: false,
+      stdout: '',
+      stderr: '10.10.10.23: error getting server version: no route to host\nandra raden'
+    }
+  }
+  const parse = (output: string) =>
+    new Map(
+      output === 'ok-21' ? [['10.10.10.21', ['a']]] : []
+    )
+
+  const result = await queryTalos(['10.10.10.21', '10.10.10.23'], ['get', 'disks'], parse, run)
+
+  assert.deepEqual(calls, ['10.10.10.21,10.10.10.23', '10.10.10.21', '10.10.10.23'])
+  assert.deepEqual(result.byNode.get('10.10.10.21'), ['a'])
+  assert.equal(result.byNode.has('10.10.10.23'), false)
+  assert.deepEqual(result.failures, [
+    { ip: '10.10.10.23', message: '10.10.10.23: error getting server version: no route to host' }
+  ])
+})
+
+test('physicalDisksByNode rapporterar noden som inte svarade', async () => {
+  // Felet som gjorde att hela diskvyn visade "saknar montering" 2026-12-17
+  // och 2026-12-18: en tyst tom lista för alla noder i stället för en varning.
+  const run: TalosRunner = async (_args, nodes) => {
+    if (nodes?.includes(',')) {
+      return { success: false, stdout: '', stderr: '10.10.10.23: no route to host' }
+    }
+    if (nodes === '10.10.10.26') {
+      return { success: true, stdout: DISKS_YAML, stderr: '' }
+    }
+    return { success: false, stdout: '', stderr: '10.10.10.23: no route to host' }
+  }
+
+  const result = await physicalDisksByNode(['10.10.10.26', '10.10.10.23'], run)
+
+  assert.deepEqual(
+    result.byNode.get('10.10.10.26')?.map((disk) => disk.device),
+    ['sda', 'sdc']
+  )
+  assert.deepEqual(result.failures.map((failure) => failure.ip), ['10.10.10.23'])
+})
+
+test('queryTalos ger inga anrop för en tom nodlista', async () => {
+  let calls = 0
+  const run: TalosRunner = async () => {
+    calls++
+    return { success: true, stdout: '', stderr: '' }
+  }
+
+  const result = await queryTalos<string>([], ['get', 'disks'], () => new Map(), run)
+
+  assert.equal(calls, 0)
+  assert.equal(result.byNode.size, 0)
+  assert.deepEqual(result.failures, [])
 })

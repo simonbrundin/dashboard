@@ -11,6 +11,11 @@ import type { LonghornDiskState } from '#shared/types/disks'
 const props = defineProps<{
   disk: LonghornDiskState
   standalone?: boolean
+  /**
+   * Talos svarade inte för noden, så sökvägens existens är okänd. Då ska
+   * "sökväg saknas" inte visas - det är inte samma sak som att den saknas.
+   */
+  pathUnknown?: boolean
   /** Visa "Byt namn" - föräldern ansvarar för dialogen. */
   renamable?: boolean
 }>()
@@ -60,7 +65,7 @@ const onEphemeral = computed(
           ej schemalagd
         </UBadge>
         <UBadge
-          v-if="!props.disk.pathExists"
+          v-if="!props.disk.pathExists && !props.pathUnknown"
           size="sm"
           color="warning"
           variant="subtle"

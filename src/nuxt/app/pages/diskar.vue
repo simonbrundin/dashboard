@@ -364,6 +364,14 @@ const renameScheduling = computed(() => {
                       {{ node.candidates.length }} att lägga till
                     </UBadge>
                     <UBadge
+                      v-if="node.talosError"
+                      color="warning"
+                      variant="subtle"
+                    >
+                      Talos svarar inte
+                    </UBadge>
+                    <UBadge
+                      v-else
                       :color="missingPath(node) ? 'warning' : 'success'"
                       variant="subtle"
                     >
@@ -375,7 +383,17 @@ const renameScheduling = computed(() => {
 
               <!-- Fysiska diskar först. Longhorn-posten är en egenskap hos
                    disken, inte en egen enhet - därför nestlas den. -->
-              <div class="space-y-2">
+              <UAlert
+                v-if="node.talosError"
+                color="warning"
+                variant="subtle"
+                icon="i-lucide-alert-triangle"
+                title="Talos svarade inte för noden"
+                :description="`Nodens fysiska diskar och monteringar kunde inte läsas, så de kan inte jämföras med Longhorn. ${node.talosError}`"
+                class="mb-4"
+              />
+
+              <div v-if="!node.talosError" class="space-y-2">
                 <p class="text-xs uppercase tracking-wide text-muted">
                   Fysiska diskar
                 </p>
@@ -493,21 +511,35 @@ const renameScheduling = computed(() => {
               </div>
 
               <!-- Longhorn-poster som inte hör till någon fysisk disk, t.ex.
-                   en sökväg som inte är monterad på noden. -->
+                   en sökväg som inte är monterad på noden. När Talos inte
+                   svarade är det okänt - visa posterna utan varningsfärg. -->
               <div
                 v-if="longhornWithoutDisk(node).length"
                 class="mt-4 space-y-2"
               >
-                <p class="text-xs uppercase tracking-wide text-warning">
-                  Longhorn utan fysisk disk
+                <p
+                  class="text-xs uppercase tracking-wide"
+                  :class="node.talosError ? 'text-muted' : 'text-warning'"
+                >
+                  {{
+                    node.talosError
+                      ? 'Longhorn-diskar'
+                      : 'Longhorn utan fysisk disk'
+                  }}
                 </p>
                 <DiskLonghornRow
                   v-for="disk in longhornWithoutDisk(node)"
                   :key="disk.name"
                   :disk="disk"
+                  :path-unknown="Boolean(node.talosError)"
                   standalone
                   renamable
-                  class="rounded-md border border-warning/40 bg-warning/5 p-2"
+                  class="rounded-md border p-2"
+                  :class="
+                    node.talosError
+                      ? 'border-default'
+                      : 'border-warning/40 bg-warning/5'
+                  "
                   @rename="openRename(node, disk)"
                 />
               </div>

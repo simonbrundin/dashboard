@@ -122,6 +122,12 @@ export interface DisksNode {
 	ip: string | null;
 	/** Longhorn-noden finns och är Ready. */
 	longhornReady: boolean;
+	/**
+	 * Talos-felmeddelandet när noden inte svarade. Fälten `physical` och
+	 * `longhornDisks[].pathExists` är då ofullständiga - noden kan mycket väl ha
+	 * diskar och monteringar, de kunde bara inte läsas.
+	 */
+	talosError: string | null;
 	physical: PhysicalDisk[];
 	longhornDisks: LonghornDiskState[];
 	/** Enheter som är kandidater att lägga till. */
